@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
@@ -144,7 +145,9 @@ func runServe(_ *cobra.Command, _ []string) {
 
 		go func() {
 			<-ctx.Done()
-			_ = srv.Shutdown(context.Background())
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutdownCtx)
 		}()
 
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {

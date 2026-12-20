@@ -121,14 +121,18 @@ func TestConformance(t *testing.T) {
 	}
 
 	cliPath := "../bin/a2acli"
+	cacheDir := t.TempDir()
 
 	runCLI := func(args ...string) *exec.Cmd {
 		cmd := exec.Command(cliPath, args...)
-		cmd.Env = append(os.Environ(), "GOLANG_PROTOBUF_REGISTRATION_CONFLICT=ignore")
+		cmd.Env = append(os.Environ(),
+			"GOLANG_PROTOBUF_REGISTRATION_CONFLICT=ignore",
+			"XDG_CACHE_HOME="+cacheDir,
+		)
 		return cmd
 	}
 
-	t.Run("JSON-RPC", func(t *testing.T) { testJSONRPCSuite(t, sutDir, runCLI, cliPath) })
+	t.Run("JSON-RPC", func(t *testing.T) { testJSONRPCSuite(t, sutDir, runCLI) })
 	t.Run("gRPC", func(t *testing.T) { testGRPCSuite(t, sutDir, runCLI) })
 	t.Run("A2A-0.3.0", func(t *testing.T) { test030Suite(t, runCLI) })
 	t.Run("A2UI-Extension-v1.0", func(t *testing.T) { testA2UISuite(t, simpleSrc, runCLI) })
@@ -137,7 +141,7 @@ func TestConformance(t *testing.T) {
 	t.Run("JourneySuites", func(t *testing.T) { testJourneySuites(t, simpleSrc, runCLI) })
 }
 
-func testJSONRPCSuite(t *testing.T, sutDir string, runCLI runnerFunc, cliPath string) {
+func testJSONRPCSuite(t *testing.T, sutDir string, runCLI runnerFunc) {
 	if _, err := os.Stat(sutDir); os.IsNotExist(err) {
 		t.Skipf("a2a-go SDK source not found at %s", sutDir)
 	}
@@ -176,8 +180,7 @@ func testJSONRPCSuite(t *testing.T, sutDir string, runCLI runnerFunc, cliPath st
 	})
 
 	t.Run("SendStdin", func(t *testing.T) {
-		cmd := exec.Command(cliPath, "send", "--output", "json", "--wait", "-u", sutURL)
-		cmd.Env = append(os.Environ(), "GOLANG_PROTOBUF_REGISTRATION_CONFLICT=ignore")
+		cmd := runCLI("send", "--output", "json", "--wait", "-u", sutURL)
 		cmd.Stdin = bytes.NewBufferString("hello from stdin")
 		out, err := cmd.CombinedOutput()
 		if err != nil {

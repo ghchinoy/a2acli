@@ -34,9 +34,13 @@ type cachedCard struct {
 }
 
 func getCacheDir() (string, error) {
-	userCache, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
+	userCache := os.Getenv("XDG_CACHE_HOME")
+	if userCache == "" {
+		var err error
+		userCache, err = os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
 	}
 	dir := filepath.Join(userCache, "a2acli", "cards")
 	return dir, nil

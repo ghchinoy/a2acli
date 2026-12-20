@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and [Common Changelog](https://common-changelog.org/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [2.3.1] - 2026-12-20
+
+### Security
+
+- **Go Stdlib & `x/net` CVEs:** Upgrade Go toolchain floor from `1.26.10` to `1.27.5` across root `go.mod`, `e2e/fixtures/v0_3_sut/go.mod`, and CI/release workflows, and upgrade `golang.org/x/net` from `v0.63.0` to `v0.65.0`, resolving all 6 reachable `govulncheck` symbol advisories (`GO-2026-7037`, `GO-2026-7038`, `GO-2026-7039`, `GO-2026-7049`, `GO-2026-7051`, `GO-2026-7052`).
+- **Docs Site (`css-what`):** Add npm override `"css-what": ">=8.1.0"` in `docs-site/package.json` to resolve 6 moderate transitive `npm audit` advisories (`GHSA-4x64-245j-54h4`, `GHSA-2xp8-p559-r942`, `GHSA-9j36-46c5-8qff`) without downgrading Astro.
+
+### Changed
+
+- Upgrade direct Go dependencies: `google.golang.org/grpc` (`v1.85.0` → `v1.86.0`), `github.com/charmbracelet/bubbles` (`v1.0.0` → `v1.0.1`), `github.com/charmbracelet/bubbletea` (`v1.3.10` → `v1.3.11`), and `github.com/charmbracelet/lipgloss` (`v1.1.0` → `v1.1.1`), plus transitive dependencies including `github.com/xo/terminfo` (`v1.3.1`).
+- Upgrade `docs-site` dependencies: `astro` (`^7.4.13` → `^7.5.2`) and `@astrojs/starlight` (`^0.43.1` → `^0.43.3`).
+
+### Fixed
+
+- Respect `XDG_CACHE_HOME` in AgentCard cache resolution (`getCacheDir`) on macOS and isolate e2e conformance tests with a per-run cache directory so unit tests cannot poison the user's AgentCard cache.
+- Bound graceful HTTP shutdown in `a2acli serve` with a 5-second timeout (`context.WithTimeout`) so shutdown cannot hang on idle or stalled connections.
+- Update `README.md` examples and AI coding agent instructions to reflect blocking-by-default `send` behavior and `--stream` for JSONL output instead of deprecated `--wait`.
+
+## [2.3.0] - 2026-11-24
+
+### Security
+
+- Upgrade `github.com/a2aproject/a2a-go/v2` to `v2.9.0` and remediate Go and Node.js security advisories and October 2026 runtime floors.
+
+### Fixed
+
+- Resolve `golangci-lint` findings and Go readability nits across the CLI codebase.
+
+## [2.2.0] - 2026-09-29
+
+### Added
+
+- Launch the Astro Starlight documentation site (`docs-site/`) with automated GitHub Pages deployment and `metadata.json` SHA-256 verification.
+- Add noun-verb command grammar aliases (`card get`, `task get`, `task cancel`, `task list`, `task subscribe`, `task push-config`) alongside existing flat verbs.
+
+### Changed
+
+- Upgrade `github.com/a2aproject/a2a-go/v2` to `v2.6.0` (Go 1.26) and migrate deprecated GoReleaser configuration keys.
+
+### Fixed
+
+- Restore the vendored A2A v0.3.0 conformance test suite and accept OpenAPI-style AgentCard security schemes in the resolver.
+
+[Unreleased]: https://github.com/ghchinoy/a2acli/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/ghchinoy/a2acli/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/ghchinoy/a2acli/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/ghchinoy/a2acli/releases/tag/v2.2.0

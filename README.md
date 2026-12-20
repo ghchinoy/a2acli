@@ -139,14 +139,14 @@ automatically — no `--token` needed:
 
 ```bash
 a2acli auth login --service-url https://agent.example.com   # browser opens once
-a2acli send "hello" --service-url https://agent.example.com --wait   # auto-authenticated
+a2acli send "hello" --service-url https://agent.example.com # auto-authenticated
 ```
 
 Tired of retyping URLs? Save a named environment and use `--env`:
 
 ```bash
 a2acli config env add prod --service-url https://agent.example.com
-a2acli send "hello" --env prod --wait
+a2acli send "hello" --env prod
 ```
 
 See the [Reference Manual](docs/MANUAL.md#client-configuration) for full config details.
@@ -204,8 +204,8 @@ automation guidance, see the **[Reference Manual](docs/MANUAL.md)**.
 Copilot CLI) as well as shell scripts. Two rules make it deterministic in
 non-interactive contexts:
 
-1. Pass `--output json` (or `-n`) to disable the TUI and emit parseable NDJSON.
-2. Pass `--wait` with `send` to block until the task completes.
+1. Pass `--output json` (or `-o json`) to disable the TUI and emit a single parseable JSON document (add `--stream` for JSONL streaming updates).
+2. `send` blocks until the task reaches a terminal (or interrupted) state by default; pass `--async` (or `--immediate`) only when you want to return the initial task immediately without waiting.
 
 This repository is a conformant [Agent Plugins Specification v1.0.0](https://agent-plugins.org) plugin package shipping [`agentskills.io`](https://agentskills.io/) compliant
 [skills](skills/) that teach coding agents how to use, build, and evaluate A2A services:
