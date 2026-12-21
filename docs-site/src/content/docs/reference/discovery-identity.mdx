@@ -1,22 +1,26 @@
 ---
 title: Discovery & Identity
-description: discover / card get and the extended AgentCard.
+description: discover / card get, Signed Agent Cards, ETag caching, and extended cards.
 ---
 
 Discovery retrieves an agent's **AgentCard** — its identity, description,
-supported interface protocols (gRPC, JSON-RPC, REST), available skills, and the
-security requirements for each skill. Everything else you do with `a2acli`
-builds on the card.
+supported interface protocols (gRPC, JSON-RPC, REST), advertised tenants, JWS
+signature metadata (`alg`, `kid`), available skills, and the security
+requirements for each skill. Everything else you do with `a2acli` builds on the
+card.
 
 ## `discover`
 
-Fetch and display the A2A AgentCard for the target service.
+Fetch and display the A2A AgentCard for the target service. In an interactive
+terminal, `discover` renders with Ayu semantic styling (automatically degrading
+to ANSI-free plain text when piped, under `-o text`, or when `NO_COLOR` is set).
 
 ```bash
 a2acli discover
 a2acli discover http://localhost:9001
 a2acli discover --extended
-a2acli discover --service-url http://localhost:9001 --extended
+a2acli discover https://agent.example.com --verify-signature --jwks-url https://keys.example.com/.well-known/jwks.json
+a2acli discover https://agent.example.com --verify-signature --public-key ./agent-pub.pem
 ```
 
 The agent URL can be passed either as an optional **positional argument** or via
@@ -29,11 +33,22 @@ URL, the default `http://127.0.0.1:9001` is used.
 | Flag | Description |
 |---|---|
 | `--extended` | Fetch the authenticated **extended** AgentCard via the `GetExtendedAgentCard` protocol RPC (requires a token; the agent must advertise `extendedAgentCard: true`) |
+| `--verify-signature` | Cryptographically verify RFC 7515 JWS + RFC 8785 JCS signatures on the AgentCard via `a2a-go/v2/a2acrypto` (exits non-zero with `A2ACLI_ERR_CARD_INVALID` on tampering or untrusted keys) |
+| `--jwks-url` | Trusted JWKS URL allowlist for `--verify-signature` (repeatable) |
+| `--public-key` | Path to a trusted PEM, JWK, or JWKS public key file for `--verify-signature` |
 
 The extended card is the richer, authenticated variant of the AgentCard. It
 requires a valid credential — see [Configuration &
 Auth](/a2acli/reference/configuration-auth/) for how to obtain one with `auth
 login`.
+
+### Conditional `ETag` AgentCard Caching
+
+Fetched AgentCards are cached under `$XDG_CACHE_HOME/a2acli/cards/` alongside
+any HTTP `ETag` returned by the server. When a cached card expires, `a2acli`
+sends `If-None-Match` and refreshes its TTL in place on `304 Not Modified`
+without re-downloading the card payload. Pass `--no-cache` to bypass disk
+caching entirely.
 
 ## `card get`
 

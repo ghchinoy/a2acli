@@ -27,9 +27,10 @@ these are the [determinism rules](/a2acli/agent-usage/overview/#determinism-rule
    `--stream` only for the live JSONL event stream. Exit codes: `0` success,
    `2` usage error, `1` other failures.
 3. **Check `status.state`** — `TASK_STATE_COMPLETED` or `TASK_STATE_FAILED`.
-4. **For OAuth-protected agents** — run `auth login` once interactively, then
-   commands reuse the stored token; for non-interactive use, fetch it with
-   `auth token` and pass `--token`.
+4. **For OAuth-protected agents** — run `auth login` (or `auth login --device`
+   on headless/SSH hosts) once interactively; commands attach/refresh stored
+   grants automatically via `oauth.Manager.Plugin()`, or export with `auth token`
+   and pass `--token`.
 5. **Verify the binary first** — run `a2acli version` before execution.
 
 A minimal, deterministic sequence looks like:
@@ -51,12 +52,16 @@ prompt-to-artifacts flow.
 ## What it ships
 
 - **A Critical Rules block** — the five determinism rules above.
-- **A command index** covering `discover`, `send`, `subscribe`, `get`,
-  `list tasks`, `cancel`, `download`, `push-config`, `conformance`,
-  `a2ui validate`, `auth login/token/status`, `config env`, and `serve`.
-- **A global-flag table** (`--service-url`, `--output`, `--stream`, `--token`,
-  `--task`, `--context`, `--ref`, `--protocol`, `--transport`, `--env`, and
-  more).
+- **A command index** covering `discover` (`--verify-signature`, `ETag`
+  caching), `send` (`--accept`, `--structured-input`, `--input-id`), `chat`
+  (interactive Bubble Tea v2 REPL & piped `-o json`), `subscribe`, `get`,
+  `list tasks`, `cancel` (`--metadata`), `download`, `push-config`,
+  `conformance` (`--verify-signature`), `a2ui validate`, `auth login` (PKCE &
+  `--device` RFC 8628 grant) / `token` / `status`, `config env` (`--tenant`),
+  and `serve`.
+- **A global-flag table** (`--service-url`, `--tenant`, `--extension`,
+  `--output`, `--stream`, `--token`, `--task`, `--context`, `--ref`,
+  `--protocol`, `--transport`, `--env`, and more).
 - **`references/`** — per-command deep dives loaded on demand: `install`,
   `auth`, `send`, `describe` (discover), `get`, `watch` (subscribe), `list`,
   `cancel`, `download`, `push-config`, and `serve`.

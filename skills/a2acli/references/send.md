@@ -12,6 +12,9 @@ Maps to the A2A Protocol's `SendMessage` RPC. Initiates a new task or continues 
 | `--out-dir` | `-d` | — | Save artifacts to a directory automatically |
 | `--file` | `-f` | — | Save artifact to a specific filename |
 | `--instruction-file` | `-i` | — | Path to a file with supplemental instructions |
+| `--accept` | — | — | Accepted output MIME types (`SendMessageConfig.AcceptedOutputModes`; repeatable or comma-separated) |
+| `--structured-input` | — | — | JSON response (or `@file`) answering a pending `a2aext/structuredinput` schema on an `input-required` task (auto-activates extension via `A2A-Extensions`) |
+| `--input-id` | — | — | Request ID for `--structured-input` (auto-detected from `--task` when omitted) |
 
 ## Usage
 
@@ -44,6 +47,16 @@ a2acli send "Fix the bugs" \
 # Save artifacts to disk
 a2acli send "Generate image" \
   --out-dir ./output/ --service-url http://localhost:9001 --output json
+
+# Request specific output MIME types and answer a structured-input prompt
+a2acli send "Generate summary" --accept application/json --accept text/markdown \
+  --service-url http://localhost:9001 --output json
+a2acli send --task <TaskID> --structured-input '{"email":"ada@example.com"}' \
+  --service-url http://localhost:9001 --output json
+
+# Piped multi-turn conversation (automatic contextID continuity)
+printf "first turn\nsecond turn\n/new\nthird turn\n/exit\n" \
+  | a2acli chat --service-url http://localhost:9001 --output json
 ```
 
 ## Output Schema

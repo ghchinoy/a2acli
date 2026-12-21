@@ -19,8 +19,8 @@ When you push a Git tag starting with `v` (e.g. `v1.2.0`), the release workflow 
 | Secret | Used for |
 |---|---|
 | `GITHUB_TOKEN` | GitHub Release publishing (automatic) |
-| `HOMEBREW_TAP_GITHUB_TOKEN` | Pushing formula to `ghchinoy/homebrew-tap` |
-| `WINGET_GITHUB_TOKEN` | Pushing manifests to `ghchinoy/winget-pkgs` fork |
+| `HOMEBREW_TAP_GITHUB_TOKEN` | Pushing cask updates to `ghchinoy/homebrew-tap` |
+| `WINGET_GITHUB_TOKEN` | Pushing manifests to `ghchinoy/winget-pkgs` fork and opening PRs against `microsoft/winget-pkgs` — **must be a classic GitHub PAT with `public_repo` scope** (fine-grained PATs cannot open cross-repo fork PRs against `microsoft/winget-pkgs`) |
 
 ## SDK version alignment
 
@@ -42,12 +42,13 @@ Check before releasing: compare `README.md` and `skills/a2acli/references/instal
 
 ## CIMD document stability
 
-`docs/metadata.json` is served via GitHub Pages at
-`https://ghchinoy.github.io/a2acli/metadata.json` and is a2acli's OAuth 2.1
-client identity document (`client_id`). **Do not change the `client_id` URL** —
-it is registered with OAuth consent SPAs that display the client name and logo.
-If you need to change its content (e.g. add a redirect URI), update the JSON and
-redeploy via a normal commit; the URL itself must remain stable across releases.
+`docs-site/public/metadata.json` is published by Astro Starlight to GitHub Pages
+at `https://ghchinoy.github.io/a2acli/metadata.json` (with `docs/metadata.json`
+kept in sync) and is a2acli's OAuth 2.1 client identity document (`client_id`).
+**Do not change the `client_id` URL** — it is registered with OAuth consent SPAs
+that display the client name and logo. If you need to change its content (e.g.
+add a redirect URI), update the JSON and verify the SHA-256 parity check in the
+docs workflow; the URL itself must remain stable across releases.
 
 ## Step-by-step release guide
 
@@ -59,25 +60,33 @@ git pull
 git status   # must be clean
 ```
 
-### 2. Run conformance tests
+### 2. Update `CHANGELOG.md` and run conformance tests
+
+Update `CHANGELOG.md` with the new version section and comparison links, then
+run the full quality and conformance gates:
 
 ```bash
-make test-e2e A2A_GO_SRC=/path/to/a2a-go
+make lint
+go test -race ./cmd/... ./internal/...
+make test-e2e A2A_GO_SRC=/path/to/a2a-go A2A_SIMPLE_SRC=/path/to/a2a-simple
 ```
 
-### 3. Update the conformance report
+### 3. Update the conformance report and verify docs parity
 
 ```bash
-make conformance-report A2A_GO_SRC=/path/to/a2a-go
-git add docs/CONFORMANCE_REPORT.md
-git commit -m "docs: update conformance report for vX.Y.Z"
+make conformance-report VERSION=vX.Y.Z A2A_GO_SRC=/path/to/a2a-go A2A_SIMPLE_SRC=/path/to/a2a-simple
+git add CHANGELOG.md docs/CONFORMANCE_REPORT.md
+git commit -m "docs: update changelog and conformance report for vX.Y.Z"
 git push
 ```
+
+Verify that user-facing changes are reflected in (or tracked via `bd` tasks for)
+`README.md`, `docs/MANUAL.md`, `docs-site/`, and `skills/a2acli/`.
 
 ### 4. Tag and push
 
 ```bash
-git tag vX.Y.Z
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 

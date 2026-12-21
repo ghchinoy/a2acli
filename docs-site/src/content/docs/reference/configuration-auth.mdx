@@ -66,11 +66,12 @@ repeating URLs and tokens.
 |---|---|---|
 | `--service-url` | `-u` | Base URL of the A2A service (**required**) |
 | `--transport` | — | Force transport: `grpc`, `jsonrpc`, or `rest` |
+| `--tenant` | — | A2A v1.0.1 tenant identifier for this environment |
 | `--token` | — | Static auth token |
 
 ```bash
 a2acli config env add staging --service-url https://staging.example.com
-a2acli config env add prod -u https://prod.example.com --transport grpc
+a2acli config env add prod -u https://prod.example.com --transport grpc --tenant acme-prod
 a2acli config env add dev -u http://127.0.0.1:9001 --token my-static-token
 a2acli config env use prod
 ```
@@ -102,63 +103,71 @@ envs:
 ```
 
 Supported fields per environment: `service_url`, `token` (static; takes
-precedence over the token store), and `transport` (pin a specific transport).
+precedence over the grant/token store), `transport` (pin a specific transport),
+and `tenant` (A2A v1.0.1 multi-tenancy identifier).
 
 ## `auth`
 
-Obtain, inspect, and revoke OAuth 2.1 tokens for A2A services that require
-authentication. Tokens are stored in `~/.config/a2acli/tokens/` (with `0600`
-permissions) and used **automatically** by `send`, `discover`, `conformance`,
-and other commands when present — no `--token` flag needed once you have logged
-in.
+Obtain, inspect, and revoke OAuth 2.1 grants for A2A services that require
+authentication. `a2acli` uses `a2a-go/v2/a2aclient/oauth.Manager` to discover
+Authorization Servers from the AgentCard or RFC 9728 Protected Resource Metadata
+(`/.well-known/oauth-protected-resource`), persists grants under
+`$XDG_CONFIG_HOME/a2acli/oauth-grants/` (`0600` permissions), and attaches and
+refreshes Bearer tokens automatically via `oauth.Manager.Plugin()` — no
+`--token` flag needed once you have logged in.
 
 ```bash
-# Log in once — browser opens for the OAuth 2.1 auth-code + PKCE flow
+# Browser-based OAuth 2.1 Authorization Code + PKCE (ephemeral loopback port)
 a2acli auth login --service-url https://agent.example.com
 a2acli auth login --env mithlond              # log in using a named environment
 
-a2acli auth status --service-url https://agent.example.com   # check token validity
-TOKEN=$(a2acli auth token -u https://agent.example.com)      # print raw JWT for scripts
-a2acli auth logout --service-url https://agent.example.com   # remove the stored token
+# Headless / SSH terminals: RFC 8628 Device Authorization Grant
+a2acli auth login --device --service-url https://agent.example.com
+a2acli auth login --device --issuer https://idp.example.com --scope "openid profile"
+
+a2acli auth status --service-url https://agent.example.com   # check grant validity
+TOKEN=$(a2acli auth token -u https://agent.example.com)      # print raw access token for scripts
+a2acli auth logout --service-url https://agent.example.com   # remove the stored grant
 ```
 
 | Subcommand | Description |
 |---|---|
-| `login` | Obtain an OAuth 2.1 token for a service |
-| `status` | Show stored token status for a service |
+| `login` | Obtain an OAuth 2.1 grant for a service (browser PKCE or `--device` grant) |
+| `status` | Show stored grant/token status for a service |
 | `token` | Print the stored access token (for scripting); exits non-zero if none is stored |
-| `logout` | Delete the stored token for a service |
+| `logout` | Delete the stored grant/token for a service |
 
 ### `auth login`
 
-Drives an OAuth 2.1 **auth-code + PKCE** flow against the service's advertised
-authorization server, opening a browser for the user to authenticate. The
-service's AgentCard must advertise an `OAuth2SecurityScheme` with an
-authorization URL and token endpoint. For non-interactive **client-credentials**
-flow, pass `--client-id` / `--client-secret` instead.
+Discovers OAuth 2.1 metadata from the AgentCard or RFC 9728 Protected Resource
+Metadata and runs either **Authorization Code + PKCE** on an ephemeral loopback
+port (`127.0.0.1:0`) or **Device Authorization Grant** (`--device`, RFC 8628)
+for headless/SSH terminals. AgentCards that declare inline-only endpoints
+without an issuer/metadata document automatically fall back to the legacy
+Mithlond CIMD loopback callback on `http://127.0.0.1:8080/callback`
+(`~/.config/a2acli/tokens/`).
 
 | Flag | Description |
 |---|---|
-| `--client-id` | Client ID for client-credentials flow (non-interactive) |
-| `--client-secret` | Client secret for client-credentials flow |
+| `--device` | Use OAuth 2.0 Device Authorization Grant (RFC 8628) for headless/SSH terminals |
+| `--issuer` | Override the OAuth Authorization Server issuer URL |
+| `--scope` | Requested OAuth scopes (repeatable or comma-separated) |
+| `--client-id` | Override the default CIMD client ID (or set client ID for client credentials) |
+| `--client-secret` | Client secret for non-interactive client-credentials flow |
 
-The browser-based flow binds a local callback server to
-`http://127.0.0.1:8080/callback`, so port `8080` must be free.
-
-After `auth login`, all commands use the stored token automatically. If an access
-token expires and a valid refresh token is stored, `a2acli` proactively
-exchanges it for a new access token before executing requests.
+After `auth login`, all commands (`send`, `chat`, `discover`, `conformance`,
+etc.) attach and refresh tokens automatically. If an unauthenticated call hits a
+`401` OAuth challenge, `a2acli` prints an actionable `a2acli auth login` hint.
 
 :::note[Client identity (CIMD)]
-`a2acli` uses the CIMD (Client ID Metadata Document) pattern: its `client_id` is
-the URL of its own metadata document,
-`https://ghchinoy.github.io/a2acli/metadata.json`.
+`a2acli` uses the CIMD (Client ID Metadata Document) pattern as its default
+`client_id`: `https://ghchinoy.github.io/a2acli/metadata.json`.
 :::
 
-:::caution[Non-interactive contexts]
-`auth login`'s browser flow needs a display. In CI or agent contexts, use
-`auth token` to retrieve a previously stored token, or pass a JWT directly via
-`--token`.
+:::caution[Headless & CI contexts]
+On SSH or container hosts without a browser, pass `--device` to complete login
+from another device. In non-interactive CI pipelines, export a token via
+`auth token` or pass one directly via `--bearer` (`A2ACLI_BEARER`) / `--token`.
 :::
 
 ## Related

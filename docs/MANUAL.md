@@ -59,8 +59,9 @@ Output modes are controlled by `--output`:
 
 | Mode | Flag | Use when |
 |---|---|---|
-| `tui` | default | Interactive terminal with streaming UI |
-| `text` | `--output text` | Non-interactive, human-readable (CI logs, piped output) |
+| `tui` | default | Interactive terminal with Charm v2 streaming UI and Ayu light/dark semantic styling |
+| `text` | `--output text` | Non-interactive, ANSI-free human-readable output (CI logs, piped output) |
+| `compact` | `--output compact` | Concise single-block task and artifact summary |
 | `json` | `--output json` | Machine-readable (scripts, agents). Single JSON document by default; JSONL when `--stream` is passed |
 | `jsonl` | `--output jsonl` | Alias of `json`, accepted for scripting parity with the A2A spec's `text\|json\|jsonl` vocabulary; behaves identically to `json` |
 
@@ -99,19 +100,32 @@ flags. It also degrades on `CI=true` and `NO_COLOR`.
 
 ### `discover` — Inspect an Agent
 
-Fetch and display an agent's `AgentCard`, registered skills, and security
-requirements. *(Fetches via the standard A2A discovery endpoint.)*
+Fetch and display an agent's `AgentCard`, registered skills, advertised tenants,
+JWS signature metadata (`alg`, `kid`), and security requirements. Accepts an
+optional positional `[url]` or `--service-url`/`-u`.
+
+AgentCards are cached on disk (`$XDG_CACHE_HOME/a2acli/cards/`) alongside their
+HTTP `ETag`. When a cached entry expires, `a2acli` revalidates it with
+`If-None-Match` (`304 Not Modified`) before re-downloading the full payload.
+Pass `--no-cache` to bypass the cache.
 
 ```bash
-a2acli discover --service-url http://localhost:9001
+a2acli discover http://localhost:9001
 
 # Fetch the richer, authenticated extended card (requires auth)
 a2acli discover --service-url https://agent.example.com --extended
+
+# Verify RFC 7515 JWS + RFC 8785 JCS AgentCard signatures
+a2acli discover https://agent.example.com --verify-signature --jwks-url https://keys.example.com/.well-known/jwks.json
+a2acli discover https://agent.example.com --verify-signature --public-key ./agent-pub.pem
 ```
 
 | Flag | Description |
 |---|---|
 | `--extended` | Fetch the authenticated extended AgentCard via `GetExtendedAgentCard` (requires a token; the agent must advertise `extendedAgentCard: true`) |
+| `--verify-signature` | Cryptographically verify JWS/JCS signatures on the AgentCard via `a2a-go/v2/a2acrypto` (fails with `A2ACLI_ERR_CARD_INVALID` on tampering or untrusted keys) |
+| `--jwks-url` | Trusted JWKS URL allowlist for `--verify-signature` (repeatable) |
+| `--public-key` | Path to a trusted PEM, JWK, or JWKS public key file for `--verify-signature` |
 
 ## Messaging & Tasks
 
@@ -149,6 +163,47 @@ a2acli send "Generate a project plan" --stream        # follow live updates
 | `--out-dir` | `-d` | Save artifacts to a directory |
 | `--file` | `-f` | Save artifact to a specific filename |
 | `--instruction-file` | `-i` | Path to a file with supplemental instructions |
+| `--attach` | — | Attach a local file as a message part (repeatable; MIME type auto-detected) |
+| `--data` | — | Attach a JSON value as a `DataPart` (repeatable) |
+| `--parts` | — | Message parts as a raw JSON array |
+| `--json` | — | Complete A2A `Message` as a JSON object (overrides text arg and other input flags) |
+| `--accept` | — | Accepted output MIME types (`SendMessageConfig.AcceptedOutputModes`; repeatable or comma-separated) |
+| `--structured-input` | — | JSON response (or `@file`) answering a pending `a2aext/structuredinput` schema on an `input-required` task (auto-activates the extension via `A2A-Extensions`) |
+| `--input-id` | — | Request ID for `--structured-input` (auto-detected from `--task` when omitted) |
+
+When an agent pauses a task in `TASK_STATE_INPUT_REQUIRED` with a pending
+`a2aext/structuredinput` schema, `a2acli` renders the required JSON Schema fields
+and any validation errors automatically. Reply with:
+
+```bash
+a2acli send --task <task_id> --structured-input '{"email":"ada@example.com"}'
+```
+
+### `chat` (`repl`) — Interactive Multi-Turn Chat
+
+Start a multi-turn conversation loop against an A2A agent. In an interactive
+terminal, `chat` launches a Bubble Tea v2 REPL (`charm.land/bubbletea/v2`); in
+non-TTY pipes or with `-o text` / `-o json`, it degrades to a line-oriented
+stdin/stdout REPL (emitting one JSON response object per turn in `-o json` mode).
+
+`chat` preserves `contextID` across turns automatically and retains the active
+`taskID` whenever the agent responds with `TASK_STATE_INPUT_REQUIRED` or
+`TASK_STATE_AUTH_REQUIRED`, clearing it once the task reaches a terminal state.
+
+```bash
+# Interactive Bubble Tea v2 REPL
+a2acli chat http://127.0.0.1:9001
+a2acli repl https://agent.example.com --skill chat
+
+# Scripted multi-turn conversation over stdin (JSON output)
+printf "hello\nfollow up\n/new\nfresh thread\n/exit\n" | a2acli chat http://127.0.0.1:9001 -o json
+```
+
+| Flag | Short | Description |
+|---|---|---|
+| `--skill` | `-s` | Target a specific skill ID on every turn |
+
+**REPL slash commands:** `/help` (list commands), `/card` (inspect discovered AgentCard), `/context` (show current `contextID` and active `taskID`), `/new` or `/clear` (reset conversation thread), `/exit` or `/quit` (end session).
 
 ### `subscribe` (`watch`) — Subscribe to a Task
 
@@ -161,7 +216,7 @@ a2acli subscribe <task_id> --out-dir ./output/
 
 | Flag | Short | Description |
 |---|---|---|
-| `--out-dir` | `-o` | Save artifacts to a directory as they arrive |
+| `--out-dir` | `-d` | Save artifacts to a directory as they arrive |
 | `--file` | `-f` | Save artifact to a specific filename |
 
 ### `get` — Get Task Status
@@ -208,7 +263,12 @@ Cancel an active task. *(Maps to the A2A Protocol's `CancelTask` RPC.)*
 
 ```bash
 a2acli cancel <task_id>
+a2acli cancel <task_id> --metadata reason=user_aborted --metadata '{"source":"cli"}'
 ```
+
+| Flag | Description |
+|---|---|
+| `--metadata` | Attach metadata to `CancelTaskRequest.Metadata` (`key=value` or JSON object; repeatable) |
 
 ### `push-config` — Push Notification Configs
 
@@ -234,8 +294,9 @@ a2acli download <task_id> --out-dir ./downloads
 
 | Flag | Short | Description |
 |---|---|---|
-| `--out-dir` | `-o` | Directory to save artifacts to |
+| `--out-dir` | `-d` | Directory to save artifacts to |
 | `--file` | `-f` | Save artifact to a specific filename |
+| `--full` | — | Show complete artifact content without truncation |
 
 ## Server & Mocking
 
@@ -255,54 +316,71 @@ a2acli serve --echo --port 9001
 
 ## Authentication
 
-The `auth` command obtains, inspects, and revokes OAuth 2.1 tokens for agents that
-require authentication. Tokens are stored in `~/.config/a2acli/tokens/` (0600
-permissions) and used automatically — no `--token` flag needed once logged in.
+The `auth` command obtains, inspects, and revokes OAuth 2.1 grants via
+`a2a-go/v2/a2aclient/oauth.Manager`. It discovers Authorization Servers from the
+AgentCard or RFC 9728 Protected Resource Metadata
+(`/.well-known/oauth-protected-resource`), stores grants under
+`$XDG_CONFIG_HOME/a2acli/oauth-grants/` (`0600` permissions), and attaches and
+refreshes Bearer tokens automatically via `oauth.Manager.Plugin()` — no `--token`
+flag needed once logged in. Legacy AgentCards declaring inline-only endpoints
+fall back to the Mithlond CIMD loopback PKCE flow (`~/.config/a2acli/tokens/`).
 
 ```bash
-# Log in once — browser opens for OAuth 2.1 auth-code + PKCE flow
+# Browser-based OAuth 2.1 Authorization Code + PKCE (uses an ephemeral loopback port)
 a2acli auth login --service-url https://agent.example.com
+
+# Headless / SSH terminals: RFC 8628 Device Authorization Grant
+a2acli auth login --device --service-url https://agent.example.com
+a2acli auth login --device --issuer https://idp.example.com --scope "openid profile"
 
 # Or log in using a named environment
 a2acli auth login --env mithlond
 
-# Check stored token validity
+# Check stored grant validity
 a2acli auth status --service-url https://agent.example.com
 
-# Print the raw JWT (useful for scripts that need the token explicitly)
+# Print the raw access token (useful for scripts that need the token explicitly)
 TOKEN=$(a2acli auth token --service-url https://agent.example.com)
 
-# Remove the stored token
+# Remove the stored grant
 a2acli auth logout --service-url https://agent.example.com
 ```
 
-After `auth login`, all commands (`send`, `discover`, `conformance`, etc.) use the
-stored token automatically. If an access token expires and a valid refresh token
-is stored, `a2acli` proactively exchanges the refresh token for a new access token
-automatically before executing requests. The `auth token` subcommand is the
-`--token $(make token)` equivalent for scripts.
+| `auth login` Flag | Description |
+|---|---|
+| `--device` | Use OAuth 2.0 Device Authorization Grant (RFC 8628) — prints a verification URL and user code for headless/SSH terminals |
+| `--issuer` | Override the OAuth Authorization Server issuer URL |
+| `--scope` | Requested OAuth scopes (repeatable or comma-separated) |
+| `--client-id` | Override the default CIMD client ID (`https://ghchinoy.github.io/a2acli/metadata.json`) |
 
-> **Note for non-interactive contexts (CI, agents):** `auth login` requires a
-> browser. Use `auth token` to retrieve a previously stored token for `--token` in
-> automated contexts, or pass the JWT directly via `--token`.
+After `auth login`, all commands (`send`, `chat`, `discover`, `conformance`,
+etc.) attach and refresh tokens automatically. When a protected server returns a
+`401` OAuth challenge and no grant is stored, `a2acli` surfaces an actionable
+`a2acli auth login` hint.
+
+> **Note for non-interactive contexts (CI, agents):** Use `--device` for headless
+> human approval, `auth token` to export an existing token for scripting, or
+> pass a token directly via `--token` / `--bearer` (`A2ACLI_BEARER`).
 
 ## Conformance
 
 ### `conformance` — A2A Conformance Smoke Check
 
 Run a quick sequence of checks against a live A2A server: AgentCard well-formed,
-auth gating (auto-uses stored token if available), and a round-trip send. Non-zero
-exit code on failure.
+optional JWS/JCS signature verification, auth gating (auto-uses stored grant if
+available), and a round-trip send. Non-zero exit code on failure.
 
 ```bash
 a2acli conformance --service-url http://localhost:9001
 a2acli conformance --env mithlond --output json   # uses stored token automatically
+a2acli conformance https://agent.example.com --verify-signature --jwks-url https://keys.example.com/.well-known/jwks.json
 ```
 
 ### `a2ui validate` — A2UI Extension Conformance
 
 Validate that a server emits a conformant **A2UI v1.0** extension stream — at the
 wire level, against the official A2UI JSON Schemas, with no UI renderer required.
+Activates the A2UI extension via the canonical `A2A-Extensions` header.
 
 ```bash
 a2acli a2ui validate --service-url http://localhost:9002
@@ -315,7 +393,7 @@ a2acli a2ui validate -u http://localhost:9002 --output json
 a2acli config                   # Show active environment and config file location
 a2acli config show              # Show every effective setting with its resolved source
 a2acli config env list          # List configured environments and token status
-a2acli config env add <name> --service-url <url> [--transport <grpc|jsonrpc|rest>]
+a2acli config env add <name> --service-url <url> [--transport <grpc|jsonrpc|rest>] [--tenant <id>]
                                 # Add or update a named environment profile
 a2acli config env use <name>    # Set the default environment
 a2acli config env remove <name> # Delete an environment profile
@@ -369,17 +447,18 @@ Use the `--env` (`-e`) flag to select an environment:
 
 ```bash
 a2acli auth login --env mithlond           # one-time browser login
-a2acli send "name star silver quenya" --env mithlond --skill name-generate --wait
-a2acli conformance --env mithlond          # auth gating auto-resolved from token store
+a2acli send "name star silver quenya" --env mithlond --skill name-generate
+a2acli conformance --env mithlond          # auth gating auto-resolved from grant store
 ```
 
 Supported fields per environment: `service_url`, `token` (static, takes precedence
-over token store), `transport` (pin a specific transport, e.g. `jsonrpc`).
+over grant/token store), `transport` (pin a specific transport, e.g. `jsonrpc`),
+and `tenant` (A2A v1.0.1 multi-tenancy identifier; overrides `AgentInterface.Tenant`).
 
 Precedence: **CLI Flags > Environment Variables > Config File > Defaults.**
 
 Environment variables follow the pattern `A2ACLI_<FLAG>` (e.g.
-`A2ACLI_SERVICE_URL`).
+`A2ACLI_SERVICE_URL`, `A2ACLI_TENANT`).
 
 ## Global Flags
 
@@ -387,7 +466,9 @@ Environment variables follow the pattern `A2ACLI_<FLAG>` (e.g.
 |---|---|
 | `-u, --service-url` | Base URL of the A2A service (default: `http://127.0.0.1:9001`) |
 | `-a, --agent-card`, `--endpoint` | Aliases of `--service-url`; env `A2ACLI_AGENT_CARD` / `A2ACLI_ENDPOINT` |
-| `-t, --token` | Authorization token (if omitted, stored token from `auth login` is used automatically) |
+| `--tenant` | A2A v1.0.1 tenant identifier (`A2ACLI_TENANT` or `envs.<env>.tenant`); overrides any `AgentInterface.Tenant` advertised on the AgentCard |
+| `--extension` | Activate an A2A protocol extension URI via the canonical `A2A-Extensions` header (repeatable or comma-separated) |
+| `-t, --token` | Authorization token (if omitted, stored grant from `auth login` is used automatically) |
 | `--bearer` | Bearer token credential (`Authorization: Bearer …`); env `A2ACLI_BEARER`. Wins over `--token` |
 | `--api-key` | API-key credential, attached per the card's declared scheme (default header `X-Api-Key`); env `A2ACLI_API_KEY` |
 | `--auth` | Authorization headers, e.g. `Bearer …` (repeatable) |
@@ -397,7 +478,7 @@ Environment variables follow the pattern `A2ACLI_<FLAG>` (e.g.
 | `-r, --ref` | Task ID to reference for cross-task artifact chaining (does not continue conversation) |
 | `--strict` | Fail fast on warnings (e.g. continuing terminal tasks) |
 | `-n, --no-tui` | Output JSON/NDJSON instead of the interactive TUI (alias for `-o json`) |
-| `-o, --output` | Output mode: `tui` (default), `text` (plain/CI), `json` (NDJSON for scripting), `jsonl` (alias of `json`) |
+| `-o, --output` | Output mode: `tui` (default), `text` (plain/CI), `compact`, `json` (single JSON doc or JSONL with `--stream`), `jsonl` (alias of `json`) |
 | `--no-cache` | Bypass AgentCard disk cache and fetch fresh |
 | `-v, --verbose` | Print diagnostic info to stderr (transport, token resolution, events) |
 | `-p, --protocol`, `--a2a-version` | A2A protocol version: `1.0.0` or `0.3.0` (default: `1.0.0`) |
@@ -473,7 +554,7 @@ giving scripts and agents a stable, parseable stream. It can also be set via
 `A2ACLI_NO_TUI=true` or `NO_COLOR=true`.
 
 ```bash
-a2acli send "Write code" -n --wait
+a2acli send "Write code" -o json
 ```
 
 ### Transport Selection

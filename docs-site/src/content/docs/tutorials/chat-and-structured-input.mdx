@@ -1,0 +1,168 @@
+---
+title: Interactive chat & structured input
+description: Drive multi-turn conversations with a2acli chat, handle input-required pauses, negotiate MIME outputs, and complete a2aext/structuredinput forms.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Once you are comfortable with single-shot `a2acli send` calls from the
+[Direct-usage tutorial](/a2acli/tutorial/), this guide walks through two
+richer interaction patterns introduced in A2A v1.0.1 and `a2acli v2.5.0`:
+
+1. **Interactive and piped multi-turn chat (`a2acli chat`)** — automatic
+   `contextID` continuity and active `taskID` retention across turns.
+2. **Human-in-the-loop structured forms (`a2aext/structuredinput`)** — answering
+   agent-defined JSON Schemas and negotiating accepted output MIME types.
+
+---
+
+## Part 1 — Multi-turn conversations with `a2acli chat`
+
+`a2acli chat` (alias `repl`) starts a stateful conversation loop against any
+A2A agent. In an interactive terminal it launches a Charm v2 Bubble Tea TUI;
+when stdin or stdout is piped (or with `-o text` / `-o json`), it degrades
+cleanly to a line-oriented REPL.
+
+<Steps>
+
+1. ### Start an agent
+
+   For a quick local test with no credentials, spin up the built-in echo server
+   (or `cmd/grpc-echo` / `cmd/multimodal` from `a2a-simple`):
+
+   ```bash
+   a2acli serve --echo --port 9001
+   ```
+
+2. ### Launch the interactive REPL
+
+   Open a second terminal and connect with `chat`:
+
+   ```bash
+   a2acli chat http://127.0.0.1:9001
+   ```
+
+   To pin every turn to a specific skill on the agent, pass `--skill` (`-s`):
+
+   ```bash
+   a2acli chat http://127.0.0.1:9001 --skill chat
+   ```
+
+3. ### Inspect and manage session state with slash commands
+
+   Send two messages, then type `/context` — notice that `a2acli` preserves the
+   server-assigned `contextID` automatically across turns without you passing
+   `--context` by hand.
+
+   | Slash command | Effect |
+   |---|---|
+   | `/help` | List all available REPL commands |
+   | `/card` | Print the discovered AgentCard summary |
+   | `/context` | Show the current `contextID` and any active `taskID` |
+   | `/new` (or `/clear`) | Reset `contextID` and `taskID` to start a fresh thread |
+   | `/exit` (or `/quit`) | Exit the REPL (`Ctrl+C` also exits cleanly) |
+
+4. ### Handle `input-required` and `auth-required` pauses
+
+   When an agent responds with `TASK_STATE_INPUT_REQUIRED` or
+   `TASK_STATE_AUTH_REQUIRED`, `chat` automatically retains the active `taskID`
+   in the header bar and attaches it to your next reply so you continue the
+   paused task rather than starting a brand-new one. Once the task reaches a
+   terminal state (`completed`, `failed`, `canceled`, `rejected`), `chat` clears
+   `taskID` while keeping `contextID` for follow-up questions.
+
+5. ### Script multi-turn flows over pipes
+
+   In CI or coding-agent pipelines, pipe newline-delimited turns into `chat`
+   with `-o json`. Each non-slash line emits one JSON `SendMessageResponse`
+   document, and `/new` starts a fresh thread mid-stream:
+
+   ```bash
+   printf "first turn\nsecond turn\n/new\nfresh thread\n/exit\n" \
+     | a2acli chat http://127.0.0.1:9001 -o json
+   ```
+
+   <Aside type="tip" title="Plain-text and NO_COLOR parity">
+   All Charm v2 styling routes through `ttyStyle`, so piped runs, `-o text`,
+   and `NO_COLOR=1` emit zero ANSI escape sequences.
+   </Aside>
+
+</Steps>
+
+---
+
+## Part 2 — Structured input forms & MIME negotiation
+
+Agents implementing the `a2aext/structuredinput` extension can pause a task in
+`TASK_STATE_INPUT_REQUIRED` and attach a JSON Schema describing the exact
+fields they need (plus validation errors if a previous attempt failed).
+
+<Steps>
+
+1. ### Request preferred output MIME types with `--accept`
+
+   Use repeatable (or comma-separated) `--accept` flags to populate
+   `SendMessageConfig.AcceptedOutputModes`:
+
+   ```bash
+   a2acli send "Create a deployment request" \
+     -u https://agent.example.com \
+     --accept application/json \
+     --accept text/markdown
+   ```
+
+2. ### Read the rendered structured-input schema
+
+   When the agent replies with `TASK_STATE_INPUT_REQUIRED` and a pending
+   structured-input request, `a2acli` prints a `--- STRUCTURED INPUT REQUIRED ---`
+   section showing the request ID, JSON Schema properties, required fields, and
+   any validation errors returned by the server.
+
+3. ### Submit the structured response
+
+   Pass your JSON payload inline or from a file with `--structured-input` and
+   the paused task's `--task` ID:
+
+   <Tabs>
+   <TabItem label="Inline JSON">
+   ```bash
+   a2acli send \
+     -u https://agent.example.com \
+     --task <taskID> \
+     --structured-input '{"environment":"staging","replicas":3}'
+   ```
+   </TabItem>
+   <TabItem label="From a file (@path)">
+   ```bash
+   a2acli send \
+     -u https://agent.example.com \
+     --task <taskID> \
+     --structured-input @./deploy-form.json
+   ```
+   </TabItem>
+   </Tabs>
+
+   `a2acli` automatically activates the `structuredinput` extension URI in the
+   canonical `A2A-Extensions` header and detects the pending request ID from
+   `--task` (pass `--input-id <id>` only if you need to override auto-detection).
+
+4. ### Cancel with audit metadata if you abort
+
+   If you decide not to complete the paused task, attach structured context to
+   `CancelTaskRequest.Metadata` with repeatable `--metadata` flags:
+
+   ```bash
+   a2acli cancel <taskID> \
+     -u https://agent.example.com \
+     --metadata reason=user_aborted \
+     --metadata '{"source":"cli"}'
+   ```
+
+</Steps>
+
+## Related
+
+- [Messaging & Tasks](/a2acli/reference/messaging-tasks/) — complete flag tables
+  for `send`, `chat`, and `cancel`.
+- [Enterprise A2A tutorial](/a2acli/tutorials/enterprise-a2a/) — multi-tenancy,
+  signed AgentCards, extensions, and headless OAuth.

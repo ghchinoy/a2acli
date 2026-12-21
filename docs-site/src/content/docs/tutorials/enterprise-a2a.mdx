@@ -1,0 +1,180 @@
+---
+title: Enterprise A2A — tenants, signed cards & headless OAuth
+description: Configure multi-tenant environments, verify JWS/JCS Signed Agent Cards, activate protocol extensions, and authenticate on headless/SSH hosts via RFC 8628 Device Grant.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Production A2A deployments often sit behind multi-tenant gateways, sign their
+AgentCards with JWS, require protocol extensions, and authenticate callers from
+headless SSH or container sessions. This walkthrough covers all four patterns.
+
+---
+
+## 1. Multi-tenant environments (`--tenant`)
+
+In A2A v1.0.1, an `AgentInterface` can advertise a `tenant` segment, or callers
+can supply one explicitly. `a2acli` propagates advertised card tenants
+automatically across JSON-RPC, REST, and gRPC, and lets you override them with
+`--tenant`, `A2ACLI_TENANT`, or a saved environment profile.
+
+<Steps>
+
+1. ### Inspect advertised tenants
+
+   ```bash
+   a2acli discover https://gateway.example.com
+   ```
+
+   Any tenants declared on the card's `SupportedInterfaces` appear under the
+   `Tenants:` line in `discover`.
+
+2. ### Save a tenant-scoped profile
+
+   ```bash
+   a2acli config env add acme-prod \
+     --service-url https://gateway.example.com \
+     --transport grpc \
+     --tenant acme-prod
+   ```
+
+3. ### Verify effective precedence
+
+   Check `config show` (flag > env > config-file > default):
+
+   ```bash
+   a2acli config show --env acme-prod
+   # Override for a single call:
+   a2acli send "status check" --env acme-prod --tenant acme-canary
+   ```
+
+</Steps>
+
+---
+
+## 2. Verifying Signed Agent Cards (`--verify-signature`)
+
+`a2acli` verifies RFC 7515 JWS signatures over RFC 8785 JCS-canonicalized
+AgentCards via `a2a-go/v2/a2acrypto`.
+
+<Steps>
+
+1. ### Inspect signature metadata
+
+   `discover` displays `Signatures: N (alg=... kid=...)` automatically whenever
+   an AgentCard carries JWS signatures.
+
+2. ### Enforce cryptographic verification
+
+   Supply a trusted JWKS URL allowlist (`--jwks-url`, repeatable) or a local
+   PEM / JWK / JWKS public key file (`--public-key`):
+
+   ```bash
+   # Against a trusted JWKS endpoint
+   a2acli discover https://agent.example.com \
+     --verify-signature \
+     --jwks-url https://keys.example.com/.well-known/jwks.json
+
+   # Against a pinned local public key
+   a2acli card get https://agent.example.com \
+     --verify-signature \
+     --public-key ./agent-signing-key.pem
+   ```
+
+   If the card was tampered with or signed by an untrusted key, `a2acli` exits
+   non-zero with `A2ACLI_ERR_CARD_INVALID`.
+
+3. ### Gate CI deployments with `conformance`
+
+   Combine signature verification with round-trip protocol smoke checks in CI:
+
+   ```bash
+   a2acli conformance https://agent.example.com \
+     --verify-signature \
+     --jwks-url https://keys.example.com/.well-known/jwks.json \
+     --output json
+   ```
+
+</Steps>
+
+<Aside type="note" title="Conditional ETag caching">
+AgentCards cached under `$XDG_CACHE_HOME/a2acli/cards/` store their HTTP `ETag`
+and revalidate with `If-None-Match` (`304 Not Modified`) when the TTL expires.
+Pass `--no-cache` when testing key rotations or newly signed cards.
+</Aside>
+
+---
+
+## 3. Activating protocol extensions (`--extension`)
+
+When an agent requires or supports an A2A extension, activate it via repeatable
+(or comma-separated) `--extension` flags. `a2acli` transmits them using the
+canonical `A2A-Extensions` service parameter header:
+
+```bash
+a2acli send "render dashboard" \
+  -u https://agent.example.com \
+  --extension https://a2ui.org/a2a-extension/a2ui/v1.0
+```
+
+If a server rejects a call with `EXTENSION_SUPPORT_REQUIRED`, `a2acli` inspects
+the AgentCard's declared required extensions and prints an actionable `--extension`
+command hint.
+
+---
+
+## 4. Headless / SSH OAuth 2.1 (`--device` & RFC 9728)
+
+`a2acli` uses `a2a-go/v2/a2aclient/oauth.Manager` to discover Authorization
+Servers from either the AgentCard or RFC 9728 Protected Resource Metadata
+(`/.well-known/oauth-protected-resource` and `401 WWW-Authenticate` challenges).
+
+<Steps>
+
+1. ### Sign in from a headless or SSH terminal
+
+   Pass `--device` to run the RFC 8628 Device Authorization Grant:
+
+   ```bash
+   a2acli auth login --device -u https://agent.example.com
+   ```
+
+   You can also pin an explicit issuer or scopes when needed:
+
+   ```bash
+   a2acli auth login --device \
+     -u https://agent.example.com \
+     --issuer https://idp.example.com \
+     --scope "openid agent:invoke"
+   ```
+
+   `a2acli` prints a verification URL and user code, waits while you approve on
+   your laptop or phone, and writes the grant (access + refresh tokens) to
+   `$XDG_CONFIG_HOME/a2acli/oauth-grants/` with `0600` permissions.
+
+2. ### Confirm grant status and run commands without `--token`
+
+   ```bash
+   a2acli auth status -u https://agent.example.com
+   a2acli send "hello" -u https://agent.example.com
+   ```
+
+   `oauth.Manager.Plugin()` attaches the Bearer token automatically and
+   refreshes it when expired.
+
+3. ### Revoke local credentials when finished
+
+   ```bash
+   a2acli auth logout -u https://agent.example.com
+   ```
+
+</Steps>
+
+## Related
+
+- [Discovery & Identity](/a2acli/reference/discovery-identity/) — signature
+  flags, extended cards, and `ETag` caching.
+- [Configuration & Auth](/a2acli/reference/configuration-auth/) — environment
+  profiles and full OAuth reference.
+- [Conformance & Validation](/a2acli/reference/conformance-validation/) —
+  CI conformance checks and A2UI validation.

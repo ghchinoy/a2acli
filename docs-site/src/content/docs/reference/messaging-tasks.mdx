@@ -1,6 +1,6 @@
 ---
 title: Messaging & Tasks
-description: send, subscribe, get, list tasks, cancel, download, and push-config.
+description: send, chat, subscribe, get, list tasks, cancel, download, and push-config.
 ---
 
 The messaging and task commands cover the full task lifecycle: sending a
@@ -59,6 +59,42 @@ default. Do not add `--wait` to `send`; it is only meaningful on
 | `--out-dir` | `-d` | Directory to save artifacts to |
 | `--file` | `-f` | Specific filename to save the artifact to |
 | `--full` | — | Show complete artifact content without truncating (default preview is 500 chars) |
+| `--accept` | — | Accepted output MIME types (`SendMessageConfig.AcceptedOutputModes`; repeatable or comma-separated) |
+| `--structured-input` | — | Structured input JSON response (or `@file`) for a pending `a2aext/structuredinput` request on an `input-required` task (auto-activates the extension via `A2A-Extensions`) |
+| `--input-id` | — | Request ID for `--structured-input` (auto-detected from `--task` when omitted) |
+
+When an agent returns `TASK_STATE_INPUT_REQUIRED` containing a pending
+`a2aext/structuredinput` schema, `a2acli` renders the required JSON Schema
+fields and any validation errors automatically:
+
+```bash
+a2acli send --task <taskID> --structured-input '{"email":"ada@example.com"}'
+```
+
+## `chat`
+
+Launch an interactive multi-turn chat REPL against an A2A agent. In an
+interactive TTY, `chat` runs a Bubble Tea v2 TUI (`charm.land/bubbletea/v2`); in
+non-TTY pipes or with `-o text` / `-o json`, it switches to a line-oriented
+stdin/stdout REPL (one JSON response per turn in `-o json` mode).
+
+`chat` preserves `contextID` across turns automatically and retains the active
+`taskID` whenever the agent pauses in `TASK_STATE_INPUT_REQUIRED` or
+`TASK_STATE_AUTH_REQUIRED`, clearing it once a task completes.
+
+**Alias:** `repl`.
+
+```bash
+a2acli chat http://127.0.0.1:9001
+a2acli repl https://agent.example.com --skill chat
+printf "hello\nfollow up\n/new\nfresh thread\n/exit\n" | a2acli chat http://127.0.0.1:9001 -o json
+```
+
+| Flag | Short | Description |
+|---|---|---|
+| `--skill` | `-s` | Target a specific skill ID on every turn |
+
+**Slash commands:** `/help`, `/card`, `/context`, `/new` (`/clear`), `/exit` (`/quit`).
 
 ## `subscribe`
 
@@ -141,8 +177,13 @@ Protocol's `CancelTask` RPC.
 
 ```bash
 a2acli cancel <taskID>
+a2acli cancel <taskID> --metadata reason=user_aborted --metadata '{"source":"cli"}'
 a2acli cancel <taskID> --no-tui
 ```
+
+| Flag | Description |
+|---|---|
+| `--metadata` | Attach metadata to `CancelTaskRequest.Metadata` (`key=value` or JSON object; repeatable) |
 
 ## `download`
 

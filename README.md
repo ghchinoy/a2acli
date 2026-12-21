@@ -3,7 +3,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/ghchinoy/a2acli)](https://github.com/ghchinoy/a2acli/releases)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A standalone, A2A Specification v1.0 compliant command-line client for discovering, messaging, and managing agents. Built on the [a2a-go](https://github.com/a2aproject/a2a-go) SDK with an interactive streaming TUI and a scriptable JSON mode.
+A standalone, A2A Specification v1.0.1 compliant command-line client for discovering, messaging, and managing agents. Built on the [a2a-go](https://github.com/a2aproject/a2a-go) SDK with a Charm v2 interactive TUI, multi-turn chat REPL, and scriptable JSON mode.
 
 ## What is A2A?
 
@@ -159,26 +159,29 @@ output schemas for each.
 
 | Command | Group | What it does |
 |---|---|---|
-| [`discover`](docs/MANUAL.md#discover--inspect-an-agent) | Discovery | Fetch an agent's AgentCard, skills, and security schemes |
-| [`send`](docs/MANUAL.md#send--send-a-message) | Messaging | Send a message to initiate or continue a task |
+| [`discover`](docs/MANUAL.md#discover--inspect-an-agent) | Discovery | Fetch an agent's AgentCard, skills, tenants, signatures, and security schemes (`--verify-signature`, `ETag` caching) |
+| [`send`](docs/MANUAL.md#send--send-a-message) | Messaging | Send a message to initiate or continue a task (`--accept`, `--structured-input`, multimodal inputs) |
+| [`chat`](docs/MANUAL.md#chat-repl--interactive-multi-turn-chat) | Messaging | Interactive Bubble Tea v2 chat REPL (`repl` alias) with automatic `contextID`/`taskID` continuity and piped `-o json` mode |
 | [`subscribe`](docs/MANUAL.md#subscribe-watch--subscribe-to-a-task) | Messaging | Subscribe to a running task's event stream |
 | [`get`](docs/MANUAL.md#get--get-task-status) | Messaging | Retrieve state and artifacts of a task by ID |
 | [`list tasks`](docs/MANUAL.md#list--list-tasks) | Messaging | List historical tasks (with `--status`/`--context` filters) |
-| [`cancel`](docs/MANUAL.md#cancel--cancel-a-task) | Messaging | Cancel an active task |
+| [`cancel`](docs/MANUAL.md#cancel--cancel-a-task) | Messaging | Cancel an active task (with optional `--metadata`) |
 | [`push-config`](docs/MANUAL.md#push-config--push-notification-configs) | Messaging | Manage push-notification callbacks for a task |
 | [`download`](docs/MANUAL.md#download--download-artifacts) | Messaging | Download artifacts from a completed task |
 | [`serve`](docs/MANUAL.md#serve--run-a-mock-agent) | Server | Run a local mock A2A agent for testing |
-| [`auth`](docs/MANUAL.md#authentication) | Config | OAuth 2.1 login/status/token/logout |
-| [`conformance`](docs/MANUAL.md#conformance--a2a-conformance-smoke-check) | Server | Run A2A conformance smoke checks against a live server |
+| [`auth`](docs/MANUAL.md#authentication) | Config | OAuth 2.1 login/status/token/logout (RFC 9728 discovery, PKCE, and `--device` grant for headless/SSH) |
+| [`conformance`](docs/MANUAL.md#conformance--a2a-conformance-smoke-check) | Server | Run A2A conformance smoke checks against a live server (`--verify-signature`) |
 | [`a2ui validate`](docs/MANUAL.md#a2ui-validate--a2ui-extension-conformance) | Server | Validate A2UI v1.0 extension wire conformance |
-| [`config`](docs/MANUAL.md#client-configuration) | Config | Manage named environments; `config show` prints effective settings and their sources |
+| [`config`](docs/MANUAL.md#client-configuration) | Config | Manage named environments (`--tenant`, `--transport`); `config show` prints effective settings and their sources |
 
-**Output modes** are controlled by `--output`: `tui` (default interactive),
-`text` (plain, for CI/pipes), and `json` (for scripting; `jsonl` is accepted as
+**Output modes** are controlled by `--output`: `tui` (default interactive, Ayu light/dark theme via Lip Gloss v2),
+`text` (plain, for CI/pipes), `compact` (concise single-block task summary), and `json` (for scripting; `jsonl` is accepted as
 an alias of `json`). Without `--stream`, `-o json` emits a single JSON document;
 with `--stream` it emits JSONL (one event object per line). `a2acli`
-auto-degrades from `tui` to `text` when output isn't a terminal. See
-[Output Modes](docs/MANUAL.md#output-modes).
+auto-degrades from `tui` to ANSI-free `text` when output isn't a terminal or
+`NO_COLOR` is set. See [Output Modes](docs/MANUAL.md#output-modes).
+
+**A2A v1.0.1 highlights.** Pass `--tenant` (`A2ACLI_TENANT` or `config env add --tenant`) for multi-tenant agents, `--extension <uri>` to activate protocol extensions via canonical `A2A-Extensions`, `--verify-signature` with `--jwks-url`/`--public-key` to validate JWS/JCS Signed Agent Cards, and `--structured-input` + `--accept` for `a2aext/structuredinput` forms and output MIME negotiation.
 
 **Canonical flag spellings.** Alongside its original flags, `a2acli` accepts the
 A2A spec / official-CLI spellings as aliases: `--agent-card`/`-a` and

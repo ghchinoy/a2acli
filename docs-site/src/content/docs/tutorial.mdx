@@ -35,9 +35,9 @@ below links into the relevant reference page.
    ```
 
    ```text
-   a2acli version v1.10.2
-   commit: cee0791
-   built at: 2026-09-18T20:57:37Z
+   a2acli version v2.5.0
+   commit: 3c5e154
+   built at: 2026-12-21T14:37:20Z
    ```
 
    If this fails, install the CLI first — see
@@ -296,15 +296,20 @@ a2acli send "Hello, agent!" -u https://agent.example.com
 
 1. ### Authenticate (if the agent requires it)
 
-   If the agent is OAuth-protected, log in **once**. `a2acli` runs the OAuth 2.1
-   auth-code + PKCE flow and opens a browser for you to authenticate:
+   If the agent is OAuth-protected, log in **once**. `a2acli` discovers the
+   Authorization Server from the AgentCard or RFC 9728 Protected Resource
+   Metadata and runs OAuth 2.1 Authorization Code + PKCE (or pass `--device` on
+   headless/SSH hosts for RFC 8628 Device Authorization Grant):
 
    ```bash
    a2acli auth login -u https://agent.example.com
+   # Headless / SSH terminals:
+   a2acli auth login --device -u https://agent.example.com
    ```
 
-   The token is stored under `~/.config/a2acli/tokens/` (mode `0600`) and used
-   **automatically** by later commands — you do not pass it again:
+   Grants are stored under `~/.config/a2acli/oauth-grants/` (mode `0600`) and
+   attached/refreshed **automatically** by later commands — you do not pass a
+   token again:
 
    ```bash
    a2acli send "Hello, agent!" -u https://agent.example.com   # auto-authenticated
@@ -313,15 +318,15 @@ a2acli send "Hello, agent!" -u https://agent.example.com
    Inspect or export it for scripting:
 
    ```bash
-   a2acli auth status -u https://agent.example.com   # is a valid token stored?
+   a2acli auth status -u https://agent.example.com   # is a valid grant stored?
    a2acli auth token  -u https://agent.example.com   # print the stored access token
    ```
 
-   <Aside type="note" title="Client identity (CIMD)">
-   `a2acli` identifies itself with the CIMD pattern — its `client_id` is the URL
-   of its own metadata document
-   (`https://ghchinoy.github.io/a2acli/metadata.json`). The browser callback
-   binds to `http://127.0.0.1:8080/callback`, so port 8080 must be free. See
+   <Aside type="note" title="Client identity (CIMD) & callback port">
+   `a2acli` identifies itself with the CIMD pattern — its default `client_id` is
+   `https://ghchinoy.github.io/a2acli/metadata.json`. Browser PKCE binds an
+   ephemeral loopback port (`127.0.0.1:0`) via `oauth.Manager`; only legacy
+   inline-only AgentCards fall back to `http://127.0.0.1:8080/callback`. See
    [Configuration & Auth](/a2acli/reference/configuration-auth/#auth).
    </Aside>
 
@@ -365,8 +370,16 @@ They all attach to `send` and the task commands you already know.
   `--attach` and `--data` are repeatable; `--parts` and `--json` give you full
   control over the `Message` object.
 
-- **Multi-turn conversations** — reuse the Context ID from an earlier `send` to
-  continue the same thread:
+- **Interactive multi-turn chat REPL** — launch a Bubble Tea v2 conversation
+  loop that tracks `contextID` and active `taskID` automatically (with `/help`,
+  `/card`, `/context`, `/new`, `/exit`):
+
+  ```bash
+  a2acli chat http://localhost:9001
+  ```
+
+- **Multi-turn conversations (one-shot)** — reuse the Context ID from an earlier
+  `send` to continue the same thread:
 
   ```bash
   a2acli send "And now translate it to French" --context <contextID>

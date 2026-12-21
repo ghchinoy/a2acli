@@ -69,8 +69,18 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Direct-usage tutorial',
-          items: [{ label: 'Tutorial', slug: 'tutorial' }],
+          label: 'Tutorials',
+          items: [
+            { label: 'Direct-usage tutorial', slug: 'tutorial' },
+            {
+              label: 'Interactive chat & structured input',
+              slug: 'tutorials/chat-and-structured-input',
+            },
+            {
+              label: 'Enterprise A2A (tenants, signed cards & OAuth)',
+              slug: 'tutorials/enterprise-a2a',
+            },
+          ],
         },
         {
           label: 'Agent usage',
