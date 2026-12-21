@@ -31,7 +31,7 @@ import (
 )
 
 // ExtensionURI is the canonical URI for the A2UI v1.0 A2A extension, as
-// advertised in AgentCapabilities.extensions and the X-A2A-Extensions header.
+// advertised in AgentCapabilities.extensions and the A2A-Extensions header.
 const ExtensionURI = "https://a2ui.org/a2a-extension/a2ui/v1.0"
 
 // MIMEType is the v1.0 media type for A2UI DataParts.

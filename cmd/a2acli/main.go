@@ -71,6 +71,7 @@ var (
 	protocol         string
 	authHeaders      []string
 	svcParams        []string
+	extensions       []string
 
 	rootCmd = &cobra.Command{
 		Use:   "a2acli",
@@ -281,6 +282,74 @@ func isTimeout(err error) bool {
 	return strings.Contains(s, "timeout") || strings.Contains(s, "deadline exceeded")
 }
 
+// isExtensionRequired reports whether an error indicates the server rejected
+// the request because a required A2A extension was not activated.
+func isExtensionRequired(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, a2a.ErrExtensionSupportRequired) {
+		return true
+	}
+	var ae *a2a.Error
+	if errors.As(err, &ae) && a2a.ErrorReason(ae.Err) == "EXTENSION_SUPPORT_REQUIRED" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "extension support required")
+}
+
+// extensionHintFromCard generates an actionable hint listing required A2A
+// extensions declared on the AgentCard when a server returns
+// ExtensionSupportRequiredError.
+func extensionHintFromCard(card *a2a.AgentCard) string {
+	if card != nil {
+		var required []string
+		for _, ext := range card.Capabilities.Extensions {
+			if ext.Required && strings.TrimSpace(ext.URI) != "" {
+				required = append(required, strings.TrimSpace(ext.URI))
+			}
+		}
+		if len(required) > 0 {
+			return fmt.Sprintf("This agent requires A2A extension(s): %s. Activate with --extension %s",
+				strings.Join(required, ", "), required[0])
+		}
+	}
+	return "Activate the required A2A extension URI with --extension <uri> (inspect capabilities via 'a2acli discover')"
+}
+
+// protocolErrorHint chooses the most actionable hint for a failed protocol call.
+func protocolErrorHint(err error, card *a2a.AgentCard, fallback string) string {
+	switch {
+	case isExtensionRequired(err):
+		return extensionHintFromCard(card)
+	case is401(err):
+		return authHintFromCard(card)
+	default:
+		return fallback
+	}
+}
+
+// normalizeExtensions trims whitespace, splits comma-separated lists, and
+// deduplicates non-empty extension URIs while preserving order.
+func normalizeExtensions(exts []string) []string {
+	seen := make(map[string]struct{}, len(exts))
+	var out []string
+	for _, raw := range exts {
+		for _, part := range strings.Split(raw, ",") {
+			uri := strings.TrimSpace(part)
+			if uri == "" {
+				continue
+			}
+			if _, ok := seen[uri]; ok {
+				continue
+			}
+			seen[uri] = struct{}{}
+			out = append(out, uri)
+		}
+	}
+	return out
+}
+
 // authHintFromCard generates an actionable authentication hint based on the
 // AgentCard's declared security schemes. Called when a protocol call returns 401.
 func authHintFromCard(card *a2a.AgentCard) string {
@@ -340,10 +409,12 @@ type paramInterceptor struct {
 	apiKeyName  string // header/query/cookie parameter name
 	authHeaders []string
 	svcParams   []string
+	extensions  []string
 }
 
 func (i *paramInterceptor) Before(ctx context.Context, req *a2aclient.Request) (context.Context, any, error) {
-	if i.token != "" || i.bearer != "" || i.apiKey != "" || len(i.authHeaders) > 0 || len(i.svcParams) > 0 {
+	exts := normalizeExtensions(i.extensions)
+	if i.token != "" || i.bearer != "" || i.apiKey != "" || len(i.authHeaders) > 0 || len(i.svcParams) > 0 || len(exts) > 0 {
 		if req.ServiceParams == nil {
 			req.ServiceParams = make(a2aclient.ServiceParams)
 		}
@@ -379,6 +450,9 @@ func (i *paramInterceptor) Before(ctx context.Context, req *a2aclient.Request) (
 			} else {
 				req.ServiceParams[param] = append(req.ServiceParams[param], "")
 			}
+		}
+		if len(exts) > 0 {
+			req.ServiceParams.Append(a2a.SvcParamExtensions, strings.Join(exts, ", "))
 		}
 	}
 	return ctx, nil, nil
@@ -580,14 +654,18 @@ func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, 
 		}
 	}
 
+	exts := normalizeExtensions(extensions)
 	opts := []a2aclient.FactoryOption{transportOpt}
-	if resolvedToken != "" || bearerToken != "" || apiKey != "" || len(authHeaders) > 0 || len(svcParams) > 0 {
+	if resolvedToken != "" || bearerToken != "" || apiKey != "" || len(authHeaders) > 0 || len(svcParams) > 0 || len(exts) > 0 {
 		apiKeyLoc, apiKeyName := apiKeyAttachment(card)
 		if bearerToken != "" {
 			verboseLog("attaching bearer credential (value redacted)")
 		}
 		if apiKey != "" {
 			verboseLog("attaching api-key credential via %s %q (value redacted)", apiKeyLoc, apiKeyName)
+		}
+		if len(exts) > 0 {
+			verboseLog("activating extension(s) via %s: %s", a2a.SvcParamExtensions, strings.Join(exts, ", "))
 		}
 		opts = append(opts, a2aclient.WithCallInterceptors(&paramInterceptor{
 			token:       resolvedToken,
@@ -597,6 +675,7 @@ func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, 
 			apiKeyName:  apiKeyName,
 			authHeaders: authHeaders,
 			svcParams:   svcParams,
+			extensions:  exts,
 		}))
 	}
 	return a2aclient.NewFromCard(ctx, card, opts...)
@@ -876,10 +955,7 @@ func handleSendImmediate(ctx context.Context, client *a2aclient.Client, params *
 	params.Config = &a2a.SendMessageConfig{ReturnImmediately: true}
 	result, err := client.SendMessage(ctx, params)
 	if err != nil {
-		hint := "Check service connectivity or skill availability"
-		if is401(err) {
-			hint = authHintFromCard(card)
-		}
+		hint := protocolErrorHint(err, card, "Check service connectivity or skill availability")
 		fatalf("SendMessage failed", err, hint)
 	}
 	if outputMode == "json" {
@@ -906,10 +982,7 @@ func handleSendWait(ctx context.Context, client *a2aclient.Client, params *a2a.S
 	}
 	result, err := client.SendMessage(ctx, params)
 	if err != nil {
-		hint := "Check service connectivity or skill availability"
-		if is401(err) {
-			hint = authHintFromCard(card)
-		}
+		hint := protocolErrorHint(err, card, "Check service connectivity or skill availability")
 		fatalf("SendMessage failed", err, hint)
 	}
 	if outputMode == "json" {
@@ -1208,19 +1281,13 @@ func runGet(cmd *cobra.Command, args []string) {
 			if errors.Is(err, context.DeadlineExceeded) {
 				fatalCode(ErrTimeout, "timed out waiting for task", err, "Increase --timeout, or verify the agent is making progress")
 			}
-			hint := "Check the task ID or verify the server state"
-			if is401(err) {
-				hint = authHintFromCard(card)
-			}
+			hint := protocolErrorHint(err, card, "Check the task ID or verify the server state")
 			fatalf("failed while polling task", err, hint)
 		}
 	} else {
 		task, err = client.GetTask(ctx, req)
 		if err != nil {
-			hint := "Check the task ID or verify the server state"
-			if is401(err) {
-				hint = authHintFromCard(card)
-			}
+			hint := protocolErrorHint(err, card, "Check the task ID or verify the server state")
 			fatalf("failed to retrieve task", err, hint)
 		}
 	}
@@ -1295,10 +1362,7 @@ func runCancel(_ *cobra.Command, args []string) {
 
 	task, err := client.CancelTask(ctx, &a2a.CancelTaskRequest{ID: tid})
 	if err != nil {
-		hint := "Check the task ID or verify the server state"
-		if is401(err) {
-			hint = authHintFromCard(card)
-		}
+		hint := protocolErrorHint(err, card, "Check the task ID or verify the server state")
 		fatalf("failed to cancel task", err, hint)
 	}
 	verboseLog("CancelTask response: state=%s", task.Status.State)

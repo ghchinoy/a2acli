@@ -107,16 +107,17 @@ func runA2UIValidate(cmd *cobra.Command, _ []string) {
 	}
 
 	// ── Send probe message with the extension activated ─────────────────────
+	// Activate the extension via the canonical A2A-Extensions header BEFORE
+	// creating the client so the call interceptor captures it.
+	extensions = append(extensions, a2ui.ExtensionURI)
+	verboseLog("activating extension via %s=%s", a2a.SvcParamExtensions, a2ui.ExtensionURI)
+
 	client, err := createClient(ctx, card)
 	if err != nil {
 		fatalf("failed to create client", err, "Verify your --token or configuration settings")
 	}
 
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(a2uiProbeMessage))
-	// Activate the extension via the standard header, carried as a service param
-	// through the existing interceptor plumbing.
-	svcParams = append(svcParams, "X-A2A-Extensions="+a2ui.ExtensionURI)
-	verboseLog("activating extension via X-A2A-Extensions=%s", a2ui.ExtensionURI)
 
 	req := &a2a.SendMessageRequest{
 		Message: msg,

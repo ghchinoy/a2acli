@@ -54,6 +54,7 @@ func addGlobalFlags(cmd *cobra.Command) {
 	pf.StringVar(&apiKey, "api-key", "", "API key credential attached per the card's declared scheme (default header X-Api-Key); env A2ACLI_API_KEY")
 	pf.StringSliceVar(&authHeaders, "auth", nil, "Authorization headers to send (e.g. 'Bearer ...')")
 	pf.StringSliceVar(&svcParams, "svc-param", nil, "Service parameters to send (e.g. 'key=value')")
+	pf.StringSliceVar(&extensions, "extension", nil, "A2A extension URI to activate via A2A-Extensions header (repeatable or comma-separated)")
 	pf.StringVarP(&targetTaskID, "task", "k", "", "Existing Task ID to continue (for active tasks)")
 	pf.StringVar(&contextID, "context", "", "Context ID for multi-turn conversation thread")
 	pf.StringVarP(&refTaskID, "ref", "r", "", "Task ID to reference for cross-task artifact chaining (does not continue conversation)")

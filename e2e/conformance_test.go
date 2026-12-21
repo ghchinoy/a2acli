@@ -53,19 +53,36 @@ func waitForServer(url string, timeout time.Duration) error {
 	return fmt.Errorf("timeout waiting for server at %s", url)
 }
 
-func runSUT(t *testing.T, sutDir string, mode string) (*exec.Cmd, string, *bytes.Buffer) {
-	sutCmd := exec.Command("go", "run", "sut.go", "sut_agent_executor.go", "-mode", mode)
+func runSUT(t *testing.T, sutDir string, mode string) (*exec.Cmd, string, *syncBuffer) {
+	t.Helper()
+
+	// Build the TCK SUT into a temporary binary instead of launching via
+	// `go run`. Killing `go run` only terminates the parent wrapper and leaves
+	// its compiled grandchild holding port 9999/9998 across local reruns.
+	sutBin := filepath.Join(t.TempDir(), "tck-sut")
+	buildCmd := exec.Command("go", "build", "-o", sutBin, "sut.go", "sut_agent_executor.go")
+	buildCmd.Dir = sutDir
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("failed to build TCK SUT in %s: %v\nOutput:\n%s", sutDir, err, out)
+	}
+
+	sutCmd := exec.Command(sutBin, "-mode", mode)
 	sutCmd.Dir = sutDir
-	var sutOut bytes.Buffer
+	var sutOut syncBuffer
 	sutCmd.Stdout = &sutOut
 	sutCmd.Stderr = &sutOut
 	if err := sutCmd.Start(); err != nil {
 		t.Fatalf("failed to start SUT (%s): %v", mode, err)
 	}
+	t.Cleanup(func() {
+		_ = sutCmd.Process.Kill()
+		_ = sutCmd.Wait()
+	})
 
 	sutURL := "http://127.0.0.1:9999"
-	if err := waitForServer(sutURL+"/agent", 10*time.Second); err != nil {
+	if err := waitForServer(sutURL+"/agent", sutStartTimeout); err != nil {
 		_ = sutCmd.Process.Kill()
+		_ = sutCmd.Wait()
 		t.Fatalf("Server (%s) failed to start. Logs:\n%s", mode, sutOut.String())
 	}
 	return sutCmd, sutURL, &sutOut
@@ -145,8 +162,7 @@ func testJSONRPCSuite(t *testing.T, sutDir string, runCLI runnerFunc) {
 	if _, err := os.Stat(sutDir); os.IsNotExist(err) {
 		t.Skipf("a2a-go SDK source not found at %s", sutDir)
 	}
-	sutCmd, sutURL, _ := runSUT(t, sutDir, "http")
-	defer func() { _ = sutCmd.Process.Kill() }()
+	_, sutURL, _ := runSUT(t, sutDir, "http")
 
 	t.Run("Describe", func(t *testing.T) {
 		cmd := runCLI("discover", "--output", "json", "-u", sutURL)
@@ -228,8 +244,7 @@ func testGRPCSuite(t *testing.T, sutDir string, runCLI runnerFunc) {
 	if _, err := os.Stat(sutDir); os.IsNotExist(err) {
 		t.Skipf("a2a-go SDK source not found at %s", sutDir)
 	}
-	sutCmd, sutURL, _ := runSUT(t, sutDir, "grpc")
-	defer func() { _ = sutCmd.Process.Kill() }()
+	_, sutURL, _ := runSUT(t, sutDir, "grpc")
 
 	t.Run("SendWait", func(t *testing.T) {
 		cmd := runCLI("send", "hello", "--no-tui", "--wait", "-u", sutURL)

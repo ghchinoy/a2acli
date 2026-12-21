@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-20
+
+### Added
+
+- Add repeatable global `--extension <uri>` flag (also accepts comma-separated URIs) to activate A2A protocol extensions via the canonical `A2A-Extensions` service parameter header (`a2a.SvcParamExtensions`).
+- Surface actionable `--extension` hints listing required extension URIs from the AgentCard when a server returns `EXTENSION_SUPPORT_REQUIRED` (`a2a.ErrExtensionSupportRequired`).
+
+### Fixed
+
+- Switch `a2acli a2ui validate` from legacy `X-A2A-Extensions` to canonical `A2A-Extensions` (`a2a.SvcParamExtensions`) and activate the extension before client construction so the header is reliably transmitted on the wire (`[a2ac-yn6]`).
+- Build the TCK SUT into a temporary binary instead of launching via `go run` in `e2e/conformance_test.go` and wait on process teardown so child servers cannot leak ports `9999`/`9998` across local runs (`[a2ac-jsm]`).
+
 ## [2.3.1] - 2026-12-20
 
 ### Security
@@ -51,7 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restore the vendored A2A v0.3.0 conformance test suite and accept OpenAPI-style AgentCard security schemes in the resolver.
 
-[Unreleased]: https://github.com/ghchinoy/a2acli/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/ghchinoy/a2acli/compare/v2.3.2...HEAD
+[2.3.2]: https://github.com/ghchinoy/a2acli/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/ghchinoy/a2acli/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/ghchinoy/a2acli/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/ghchinoy/a2acli/releases/tag/v2.2.0
