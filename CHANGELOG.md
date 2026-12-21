@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-20
+
+### Added
+
+- **A2A v1.0.1 Multi-Tenancy (`[a2ac-zur]`):** Add global `--tenant` flag, `A2ACLI_TENANT` environment variable, and `envs.<env>.tenant` config profile support (`config env add --tenant`, `config show`). Automatically propagates `AgentInterface.Tenant` advertised on AgentCards (with `--tenant` overriding cleanly across JSON-RPC, REST, and gRPC) and displays advertised tenants in `discover`.
+- **Signed Agent Card Verification (`[a2ac-bj5]`):** Surface JWS signature metadata (`alg`, `kid`) in `discover`, and add `--verify-signature`, repeatable `--jwks-url` (trusted allowlist), and `--public-key` (PEM / JWK / JWKS file) flags to `discover`, `card get`, and `conformance`, backed by `a2a-go/v2/a2acrypto` (RFC 7515 JWS + RFC 8785 JCS).
+- **A2A v1.0.1 / `a2a-go v2.8–2.9` Protocol Surfaces (`[a2ac-ddk]`):**
+  - Add repeatable `--metadata` (`key=value` or JSON object) flag to `cancel` and `task cancel` (`CancelTaskRequest.Metadata`).
+  - Add repeatable/comma-separated `--accept <mime-type>` flag to `send` (`SendMessageConfig.AcceptedOutputModes`).
+  - Add `a2aext/structuredinput` support: automatically detect and render pending structured-input JSON Schemas and validation errors on `input-required` tasks, and add `--structured-input <json|@file>` + `--input-id` on `send` (auto-activating the extension via `A2A-Extensions` and auto-detecting the pending request ID when `--task` is provided).
+
+### Changed
+
+- Pin `ghchinoy/a2a-experiments` in `.github/workflows/conformance.yml` to verified commit `4ab5d9f` (`go 1.27.5` / `a2a-go/v2 v2.9.0`) and remove the obsolete local `replace`-directive workaround.
+
 ## [2.3.2] - 2026-12-20
 
 ### Added
@@ -63,7 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restore the vendored A2A v0.3.0 conformance test suite and accept OpenAPI-style AgentCard security schemes in the resolver.
 
-[Unreleased]: https://github.com/ghchinoy/a2acli/compare/v2.3.2...HEAD
+[Unreleased]: https://github.com/ghchinoy/a2acli/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/ghchinoy/a2acli/compare/v2.3.2...v2.4.0
 [2.3.2]: https://github.com/ghchinoy/a2acli/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/ghchinoy/a2acli/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/ghchinoy/a2acli/compare/v2.2.0...v2.3.0

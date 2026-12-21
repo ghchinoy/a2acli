@@ -15,6 +15,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -37,13 +38,14 @@ type conformanceResult struct {
 
 // setupConformanceCmd builds the `conformance` command.
 func setupConformanceCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "conformance",
 		GroupID: GroupSystem,
 		Short:   "Run A2A conformance smoke checks against a live server",
 		Long: `Run a quick sequence of conformance checks against a live A2A server:
 
-  1. AgentCard — fetch and validate the card is well-formed
+  1. AgentCard — fetch and validate the card is well-formed (and verify JWS
+     signatures when --verify-signature is passed)
   2. Auth gating — if the card declares security requirements, verify that
      a request without credentials is rejected (and with credentials accepted)
   3. Round-trip — send a test message and assert a valid response is received
@@ -52,10 +54,13 @@ All checks write a PASS/SKIP/FAIL summary to stdout. Exit code is non-zero
 if any check fails.`,
 		Example: `  a2acli conformance --service-url http://localhost:9001
   a2acli conformance --service-url https://eldamo.example.com --token mytoken
+  a2acli conformance --verify-signature --jwks-url https://agent.example.com/.well-known/jwks.json
   a2acli conformance --output json`,
 		Args: cobra.NoArgs,
 		Run:  runConformance,
 	}
+	addSignatureFlags(cmd)
+	return cmd
 }
 
 func runConformance(cmd *cobra.Command, _ []string) {
@@ -71,12 +76,8 @@ func runConformance(cmd *cobra.Command, _ []string) {
 		overallPass = false
 		return conformanceResult{Name: name, Passed: false, Message: msg}
 	}
-	skip := func(name, msg string) conformanceResult {
-		verboseLog("conformance [SKIP] %s: %s", name, msg)
-		return conformanceResult{Name: name, Skipped: true, Message: msg}
-	}
 
-	ctx := cmd.Context()
+	ctx := withTenantContext(cmd.Context())
 
 	// ── Check 1: AgentCard well-formed ──────────────────────────────────────
 	card, err := resolveAgentCard(ctx, serviceURL)
@@ -105,53 +106,19 @@ func runConformance(cmd *cobra.Command, _ []string) {
 			fmt.Sprintf("name=%q skills=%d interfaces=%d", card.Name, len(card.Skills), len(card.SupportedInterfaces))))
 	}
 
+	// ── Check 1b: AgentCard JWS Signature Verification ──────────────────────
+	if sigCheck, ran := checkConformanceSignature(ctx, card); ran {
+		results = append(results, sigCheck)
+		if !sigCheck.Passed && !sigCheck.Skipped {
+			overallPass = false
+		}
+	}
+
 	// ── Check 2: Auth gating ────────────────────────────────────────────────
-	// Determine if any skill (or agent-level) requires auth.
-	requiresAuth := len(card.SecuritySchemes) > 0
-	if !requiresAuth {
-		for _, s := range card.Skills {
-			if len(s.SecurityRequirements) > 0 {
-				requiresAuth = true
-				break
-			}
-		}
-	}
-
-	// Resolve effective token: explicit --token flag, then the token store.
-	effectiveToken := authToken
-	if effectiveToken == "" {
-		if stored, err := oauth.LoadValidToken(cmd.Context(), serviceURL); err == nil && stored != nil && !stored.IsExpired() {
-			effectiveToken = stored.AccessToken
-			verboseLog("conformance: using stored token for %s", serviceURL)
-		}
-	}
-
-	if !requiresAuth {
-		results = append(results, skip("Auth gating", "AgentCard declares no security requirements"))
-	} else if effectiveToken == "" && len(authHeaders) == 0 {
-		results = append(results, skip("Auth gating",
-			"server requires auth but no token available; run 'a2acli auth login' or pass --token"))
-	} else {
-		// Test that the well-known endpoint exists (card fetch already passed).
-		// Test that an unauthenticated direct HTTP request is rejected.
-		wellKnown := serviceURL + "/.well-known/agent-card.json"
-		httpClient := &http.Client{Timeout: 10 * time.Second}
-		resp, err := httpClient.Get(wellKnown)
-		if err != nil {
-			results = append(results, skip("Auth gating", fmt.Sprintf("HTTP probe failed: %v", err)))
-		} else {
-			_ = resp.Body.Close()
-			// Many auth-gated servers return 401 on the well-known endpoint.
-			// Some return 200 with a public card (auth only on RPC calls).
-			verboseLog("auth check: well-known HTTP status %d", resp.StatusCode)
-			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-				results = append(results, pass("Auth gating",
-					fmt.Sprintf("unauthenticated request correctly rejected (HTTP %d)", resp.StatusCode)))
-			} else {
-				results = append(results, pass("Auth gating",
-					fmt.Sprintf("card endpoint returned %d (some servers serve public cards; auth enforced at RPC layer)", resp.StatusCode)))
-			}
-		}
+	effectiveToken, authCheck := checkConformanceAuthGating(ctx, card)
+	results = append(results, authCheck)
+	if !authCheck.Passed && !authCheck.Skipped {
+		overallPass = false
 	}
 
 	// ── Check 3: Round-trip send ─────────────────────────────────────────────
@@ -208,6 +175,89 @@ func runConformance(cmd *cobra.Command, _ []string) {
 	if !overallPass {
 		os.Exit(1)
 	}
+}
+
+func checkConformanceAuthGating(ctx context.Context, card *a2a.AgentCard) (string, conformanceResult) {
+	requiresAuth := len(card.SecuritySchemes) > 0
+	if !requiresAuth {
+		for _, s := range card.Skills {
+			if len(s.SecurityRequirements) > 0 {
+				requiresAuth = true
+				break
+			}
+		}
+	}
+
+	effectiveToken := authToken
+	if effectiveToken == "" {
+		if stored, err := oauth.LoadValidToken(ctx, serviceURL); err == nil && stored != nil && !stored.IsExpired() {
+			effectiveToken = stored.AccessToken
+			verboseLog("conformance: using stored token for %s", serviceURL)
+		}
+	}
+
+	if !requiresAuth {
+		msg := "AgentCard declares no security requirements"
+		verboseLog("conformance [SKIP] Auth gating: %s", msg)
+		return effectiveToken, conformanceResult{Name: "Auth gating", Skipped: true, Message: msg}
+	}
+	if effectiveToken == "" && len(authHeaders) == 0 {
+		msg := "server requires auth but no token available; run 'a2acli auth login' or pass --token"
+		verboseLog("conformance [SKIP] Auth gating: %s", msg)
+		return effectiveToken, conformanceResult{Name: "Auth gating", Skipped: true, Message: msg}
+	}
+
+	wellKnown := serviceURL + "/.well-known/agent-card.json"
+	httpClient := &http.Client{Timeout: 10 * time.Second}
+	resp, err := httpClient.Get(wellKnown)
+	if err != nil {
+		msg := fmt.Sprintf("HTTP probe failed: %v", err)
+		verboseLog("conformance [SKIP] Auth gating: %s", msg)
+		return effectiveToken, conformanceResult{Name: "Auth gating", Skipped: true, Message: msg}
+	}
+	_ = resp.Body.Close()
+
+	verboseLog("auth check: well-known HTTP status %d", resp.StatusCode)
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		msg := fmt.Sprintf("unauthenticated request correctly rejected (HTTP %d)", resp.StatusCode)
+		verboseLog("conformance [PASS] Auth gating: %s", msg)
+		return effectiveToken, conformanceResult{Name: "Auth gating", Passed: true, Message: msg}
+	}
+	msg := fmt.Sprintf("card endpoint returned %d (some servers serve public cards; auth enforced at RPC layer)", resp.StatusCode)
+	verboseLog("conformance [PASS] Auth gating: %s", msg)
+	return effectiveToken, conformanceResult{Name: "Auth gating", Passed: true, Message: msg}
+}
+
+func checkConformanceSignature(ctx context.Context, card *a2a.AgentCard) (conformanceResult, bool) {
+	if discoverVerifySignature {
+		rawCard, err := fetchRawAgentCard(ctx, serviceURL)
+		if err != nil {
+			verboseLog("conformance [FAIL] AgentCard signature: %v", err)
+			return conformanceResult{
+				Name:    "AgentCard signature",
+				Passed:  false,
+				Message: fmt.Sprintf("could not fetch raw AgentCard for verification: %v", err),
+			}, true
+		}
+		sigRes, err := verifyAgentCardSignatures(ctx, rawCard, card, discoverJWKSURLs, discoverPublicKeyPath)
+		if err != nil {
+			verboseLog("conformance [FAIL] AgentCard signature: %v", err)
+			return conformanceResult{
+				Name:    "AgentCard signature",
+				Passed:  false,
+				Message: err.Error(),
+			}, true
+		}
+		msg := fmt.Sprintf("verified %d signature(s)", len(sigRes))
+		verboseLog("conformance [PASS] AgentCard signature: %s", msg)
+		return conformanceResult{Name: "AgentCard signature", Passed: true, Message: msg}, true
+	}
+	if len(card.Signatures) > 0 {
+		msg := fmt.Sprintf("card carries %d signature(s); pass --verify-signature with --jwks-url or --public-key to verify", len(card.Signatures))
+		verboseLog("conformance [SKIP] AgentCard signature: %s", msg)
+		return conformanceResult{Name: "AgentCard signature", Skipped: true, Message: msg}, true
+	}
+	return conformanceResult{}, false
 }
 
 func printConformanceResults(results []conformanceResult, overallPass bool) {

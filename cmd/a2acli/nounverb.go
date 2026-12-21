@@ -100,7 +100,7 @@ The agent URL can be passed as an optional positional argument or via
 		Args: cobra.MaximumNArgs(1),
 		Run:  runDescribe,
 	}
-	cardGet.Flags().BoolVar(&discoverExtended, "extended", false, "Fetch the authenticated extended AgentCard")
+	addDiscoverFlags(cardGet)
 
 	cardCmd.AddCommand(cardGet)
 	return cardCmd
@@ -157,6 +157,7 @@ This is a noun-verb alias of the flat 'cancel' verb and behaves identically.`,
 		Args: cobra.ExactArgs(1),
 		Run:  runCancel,
 	}
+	addCancelFlags(taskCancel)
 
 	taskList := &cobra.Command{
 		Use:   "list",

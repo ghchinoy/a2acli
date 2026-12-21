@@ -92,6 +92,7 @@ func initConfig() {
 	envURL := viper.GetString(envPrefix + "service_url")
 	envToken := viper.GetString(envPrefix + "token")
 	envTransport := viper.GetString(envPrefix + "transport")
+	envTenant := viper.GetString(envPrefix + "tenant")
 
 	// 3. Override global variables if they were NOT set by explicitly passed CLI flags.
 
@@ -103,6 +104,9 @@ func initConfig() {
 	}
 	if !transportFlagChanged() && len(transports) == 0 && envTransport != "" {
 		transports = []string{envTransport}
+	}
+	if f := rootCmd.PersistentFlags().Lookup("tenant"); (f == nil || !f.Changed) && tenantID == "" && envTenant != "" {
+		tenantID = envTenant
 	}
 }
 
@@ -178,6 +182,7 @@ and can be overridden by environment variables and command-line flags.`,
 	_ = addCmd.MarkFlagRequired("service-url")
 	addCmd.Flags().StringVar(&addTransport, "transport", "", "Force transport: grpc, jsonrpc, rest")
 	addCmd.Flags().StringVar(&addToken, "token", "", "Static auth token")
+	addCmd.Flags().StringVar(&addTenant, "tenant", "", "Default A2A tenant identifier for this environment")
 
 	// env remove
 	removeCmd := &cobra.Command{
@@ -290,6 +295,7 @@ func runConfigShow(_ *cobra.Command, _ []string) {
 
 	views := []settingView{
 		{"service-url", shown(serviceURL), resolveSource(serviceURLSpellings, []string{"A2ACLI_AGENT_CARD", "A2ACLI_ENDPOINT", "A2ACLI_SERVICE_URL"}, "service_url")},
+		{"tenant", shown(tenantID), resolveSource([]string{"tenant"}, []string{"A2ACLI_TENANT"}, "tenant")},
 		{"protocol", shown(protocol), resolveSource([]string{"protocol", "a2a-version"}, nil, "")},
 		{"transport", shown(strings.Join(transports, ",")), resolveSource([]string{"transport"}, nil, "transport")},
 		{"timeout", shown(requestTimeout.String()), resolveSource([]string{"timeout"}, nil, "")},
@@ -343,6 +349,9 @@ func runConfig(_ *cobra.Command, _ []string) {
 	if t := primaryTransport(); t != "" {
 		fmt.Printf("Transport: %s\n", t)
 	}
+	if tenantID != "" {
+		fmt.Printf("Tenant: %s\n", tenantID)
+	}
 }
 
 func runConfigEnvAdd(_ *cobra.Command, args []string) {
@@ -360,6 +369,9 @@ func runConfigEnvAdd(_ *cobra.Command, args []string) {
 	}
 	if addToken != "" {
 		viper.Set(prefix+"token", addToken)
+	}
+	if addTenant != "" {
+		viper.Set(prefix+"tenant", addTenant)
 	}
 
 	if err := saveConfig(); err != nil {

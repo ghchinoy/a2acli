@@ -131,9 +131,10 @@ func TestNounVerbSharesFlatFlags(t *testing.T) {
 	addGetFlags(refGet)
 	assertSameFlags(t, "task get", flagNames(refGet), flagNames(leaf("task", "get")))
 
-	// task cancel <-> flat 'cancel', which registers no local flags. This case
-	// is a no-op today but guards against future flag drift between the two paths.
-	assertSameFlags(t, "task cancel", nil, flagNames(leaf("task", "cancel")))
+	// task cancel <-> addCancelFlags (matches flat 'cancel')
+	refCancel := &cobra.Command{Use: "ref"}
+	addCancelFlags(refCancel)
+	assertSameFlags(t, "task cancel", flagNames(refCancel), flagNames(leaf("task", "cancel")))
 
 	// task subscribe <-> addSubscribeFlags
 	refSub := &cobra.Command{Use: "ref"}
@@ -145,8 +146,10 @@ func TestNounVerbSharesFlatFlags(t *testing.T) {
 	addListTasksFlags(refList)
 	assertSameFlags(t, "task list", flagNames(refList), flagNames(leaf("task", "list")))
 
-	// card get <-> --extended (matches flat 'discover')
-	assertSameFlags(t, "card get", []string{"extended"}, flagNames(leaf("card", "get")))
+	// card get <-> addDiscoverFlags (matches flat 'discover')
+	refDiscover := &cobra.Command{Use: "ref"}
+	addDiscoverFlags(refDiscover)
+	assertSameFlags(t, "card get", flagNames(refDiscover), flagNames(leaf("card", "get")))
 
 	// task push-config subcommands <-> newPushConfigCmd reference
 	ref := newPushConfigCmd("")
@@ -175,7 +178,7 @@ func TestNounVerbInheritsGlobalFlags(t *testing.T) {
 	}
 	want := []string{
 		"agent-card", "endpoint", "context-id", "task-id", "a2a-version",
-		"bearer", "api-key", "transport", "output",
+		"bearer", "api-key", "transport", "output", "extension", "tenant",
 	}
 	inherited := c.InheritedFlags()
 	for _, name := range want {

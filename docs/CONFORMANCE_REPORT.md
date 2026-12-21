@@ -1,7 +1,7 @@
 # A2A Conformance Report
 
 **Date:** 2026-12-20
-**CLI Version:** v2.3.2
+**CLI Version:** v2.4.0
 **SDK Source:** `github.com/a2aproject/a2a-go`
 **SDK Ref:** `v2.9.0`
 
@@ -24,9 +24,9 @@ It is not a pass.
 === RUN   TestCredentialFlagsOnTheWire/BearerEnv
 === RUN   TestCredentialFlagsOnTheWire/APIKeyEnv
 === RUN   TestCredentialFlagsOnTheWire/FlagOverridesEnv
---- PASS: TestCredentialFlagsOnTheWire (1.31s)
+--- PASS: TestCredentialFlagsOnTheWire (1.10s)
     --- PASS: TestCredentialFlagsOnTheWire/BearerFlag (0.28s)
-    --- PASS: TestCredentialFlagsOnTheWire/APIKeyFlagDefaultHeader (0.02s)
+    --- PASS: TestCredentialFlagsOnTheWire/APIKeyFlagDefaultHeader (0.01s)
     --- PASS: TestCredentialFlagsOnTheWire/BearerEnv (0.01s)
     --- PASS: TestCredentialFlagsOnTheWire/APIKeyEnv (0.01s)
     --- PASS: TestCredentialFlagsOnTheWire/FlagOverridesEnv (0.01s)
@@ -63,32 +63,32 @@ It is not a pass.
 === RUN   TestConformance/JourneySuites/TerminalTaskStrict
 === RUN   TestConformance/JourneySuites/ListTasksColumns
 === RUN   TestConformance/JourneySuites/DirectoryGuard
---- PASS: TestConformance (15.32s)
-    --- PASS: TestConformance/JSON-RPC (7.27s)
-        --- PASS: TestConformance/JSON-RPC/Describe (0.23s)
+--- PASS: TestConformance (15.31s)
+    --- PASS: TestConformance/JSON-RPC (7.26s)
+        --- PASS: TestConformance/JSON-RPC/Describe (0.22s)
         --- PASS: TestConformance/JSON-RPC/SendWait (2.02s)
-        --- PASS: TestConformance/JSON-RPC/SendStdin (2.03s)
-        --- PASS: TestConformance/JSON-RPC/ConformanceSmoke (2.03s)
+        --- PASS: TestConformance/JSON-RPC/SendStdin (2.04s)
+        --- PASS: TestConformance/JSON-RPC/ConformanceSmoke (2.02s)
     --- PASS: TestConformance/gRPC (4.61s)
-        --- PASS: TestConformance/gRPC/SendWait (2.02s)
-        --- PASS: TestConformance/gRPC/ForcegRPC (2.03s)
-    --- PASS: TestConformance/A2A-0.3.0 (0.67s)
+        --- PASS: TestConformance/gRPC/SendWait (2.01s)
+        --- PASS: TestConformance/gRPC/ForcegRPC (2.01s)
+    --- PASS: TestConformance/A2A-0.3.0 (0.77s)
         --- PASS: TestConformance/A2A-0.3.0/Describe (0.01s)
         --- PASS: TestConformance/A2A-0.3.0/SendWait (0.01s)
     --- SKIP: TestConformance/A2UI-Extension-v1.0 (0.00s)
-    --- PASS: TestConformance/A2A-Simple-MultiTransport (1.06s)
-        --- PASS: TestConformance/A2A-Simple-MultiTransport/Discover (0.03s)
-        --- PASS: TestConformance/A2A-Simple-MultiTransport/JSONRPC (0.02s)
+    --- PASS: TestConformance/A2A-Simple-MultiTransport (0.91s)
+        --- PASS: TestConformance/A2A-Simple-MultiTransport/Discover (0.02s)
+        --- PASS: TestConformance/A2A-Simple-MultiTransport/JSONRPC (0.01s)
         --- PASS: TestConformance/A2A-Simple-MultiTransport/REST (0.01s)
         --- PASS: TestConformance/A2A-Simple-MultiTransport/gRPC (0.01s)
-    --- PASS: TestConformance/A2A-Simple-Multimodal (0.55s)
-        --- PASS: TestConformance/A2A-Simple-Multimodal/ArtifactTypes (0.02s)
-        --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates (0.05s)
+    --- PASS: TestConformance/A2A-Simple-Multimodal (0.56s)
+        --- PASS: TestConformance/A2A-Simple-Multimodal/ArtifactTypes (0.01s)
+        --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates (0.03s)
             --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates/state-completed (0.01s)
             --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates/state-failed (0.01s)
             --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates/state-input-required (0.01s)
             --- PASS: TestConformance/A2A-Simple-Multimodal/TaskStates/state-auth-required (0.01s)
-    --- PASS: TestConformance/JourneySuites (0.66s)
+    --- PASS: TestConformance/JourneySuites (0.68s)
         --- PASS: TestConformance/JourneySuites/PositionalURLDiscover (0.01s)
         --- PASS: TestConformance/JourneySuites/ZeroArgValidation (0.01s)
         --- PASS: TestConformance/JourneySuites/ContextContinuity (0.02s)
@@ -99,10 +99,10 @@ It is not a pass.
 === RUN   TestExtensionFlagOnTheWire/SingleExtension
 === RUN   TestExtensionFlagOnTheWire/RepeatableExtensions
 === RUN   TestExtensionFlagOnTheWire/ExtensionSupportRequiredHint
-2026/12/20 17:53:48 WARN agent execution failed a2a.message_id=01a29617-2335-7b42-8c26-987503a76b54 a2a.task_id="" a2a.context_id="" a2a.request_id=ff83894c-f3ea-43ae-a015-80901f2903f1 a2a.cause="extension support required"
-2026/12/20 17:53:48 INFO local subscription queue closed, falling back to promise a2a.message_id=01a29617-2335-7b42-8c26-987503a76b54 a2a.task_id="" a2a.context_id="" a2a.request_id=ff83894c-f3ea-43ae-a015-80901f2903f1
---- PASS: TestExtensionFlagOnTheWire (0.93s)
-    --- PASS: TestExtensionFlagOnTheWire/SingleExtension (0.22s)
+2026/12/20 20:22:36 WARN agent execution failed a2a.message_id=01a2969f-5def-7599-8970-1e4e3a24b1ce a2a.task_id="" a2a.context_id="" a2a.request_id=a751fea4-3e93-40dd-9c63-092240c233a2 a2a.cause="extension support required"
+2026/12/20 20:22:36 INFO local subscription queue closed, falling back to promise a2a.message_id=01a2969f-5def-7599-8970-1e4e3a24b1ce a2a.task_id="" a2a.context_id="" a2a.request_id=a751fea4-3e93-40dd-9c63-092240c233a2
+--- PASS: TestExtensionFlagOnTheWire (0.74s)
+    --- PASS: TestExtensionFlagOnTheWire/SingleExtension (0.20s)
     --- PASS: TestExtensionFlagOnTheWire/RepeatableExtensions (0.01s)
     --- PASS: TestExtensionFlagOnTheWire/ExtensionSupportRequiredHint (0.01s)
 === RUN   TestTier1CLIContract
@@ -111,14 +111,40 @@ It is not a pass.
 === RUN   TestTier1CLIContract/UsageErrorsExit2/UnknownFlag
 === RUN   TestTier1CLIContract/DefaultSendIsSingleJSONDoc
 === RUN   TestTier1CLIContract/StreamSendIsJSONL
---- PASS: TestTier1CLIContract (0.98s)
-    --- PASS: TestTier1CLIContract/UsageErrorsExit2 (0.24s)
-        --- PASS: TestTier1CLIContract/UsageErrorsExit2/UnknownCommand (0.22s)
+--- PASS: TestTier1CLIContract (0.97s)
+    --- PASS: TestTier1CLIContract/UsageErrorsExit2 (0.23s)
+        --- PASS: TestTier1CLIContract/UsageErrorsExit2/UnknownCommand (0.21s)
         --- PASS: TestTier1CLIContract/UsageErrorsExit2/UnknownFlag (0.01s)
-    --- PASS: TestTier1CLIContract/DefaultSendIsSingleJSONDoc (0.03s)
-    --- PASS: TestTier1CLIContract/StreamSendIsJSONL (0.02s)
+    --- PASS: TestTier1CLIContract/DefaultSendIsSingleJSONDoc (0.02s)
+    --- PASS: TestTier1CLIContract/StreamSendIsJSONL (0.01s)
+=== RUN   TestMultiTenancyOnTheWire
+=== RUN   TestMultiTenancyOnTheWire/DiscoverShowsTenants
+=== RUN   TestMultiTenancyOnTheWire/CardTenantAutoPropagatesJSONRPC
+=== RUN   TestMultiTenancyOnTheWire/FlagOverridesTenantOverRESTEscaped
+=== RUN   TestMultiTenancyOnTheWire/EnvTenantPropagatesOverGRPC
+--- PASS: TestMultiTenancyOnTheWire (0.75s)
+    --- PASS: TestMultiTenancyOnTheWire/DiscoverShowsTenants (0.21s)
+    --- PASS: TestMultiTenancyOnTheWire/CardTenantAutoPropagatesJSONRPC (0.01s)
+    --- PASS: TestMultiTenancyOnTheWire/FlagOverridesTenantOverRESTEscaped (0.01s)
+    --- PASS: TestMultiTenancyOnTheWire/EnvTenantPropagatesOverGRPC (0.01s)
+=== RUN   TestSignedAgentCardVerification
+=== RUN   TestSignedAgentCardVerification/DiscoverVerifyJWKS
+=== RUN   TestSignedAgentCardVerification/CardGetVerifyPEM
+=== RUN   TestSignedAgentCardVerification/ConformanceVerifySignaturePass
+=== RUN   TestSignedAgentCardVerification/DiscoverTamperedCardFails
+--- PASS: TestSignedAgentCardVerification (0.74s)
+    --- PASS: TestSignedAgentCardVerification/DiscoverVerifyJWKS (0.20s)
+    --- PASS: TestSignedAgentCardVerification/CardGetVerifyPEM (0.01s)
+    --- PASS: TestSignedAgentCardVerification/ConformanceVerifySignaturePass (0.01s)
+    --- PASS: TestSignedAgentCardVerification/DiscoverTamperedCardFails (0.01s)
+=== RUN   TestV101ProtocolSurfaces
+=== RUN   TestV101ProtocolSurfaces/AcceptModesAndCancelMetadata
+=== RUN   TestV101ProtocolSurfaces/StructuredInputRoundTrip
+--- PASS: TestV101ProtocolSurfaces (0.79s)
+    --- PASS: TestV101ProtocolSurfaces/AcceptModesAndCancelMetadata (0.23s)
+    --- PASS: TestV101ProtocolSurfaces/StructuredInputRoundTrip (0.03s)
 PASS
-ok  	github.com/ghchinoy/a2acli/e2e	18.710s
+ok  	github.com/ghchinoy/a2acli/e2e	(cached)
 ```
 
 *(Auto-generated via make conformance-report)*

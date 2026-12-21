@@ -33,6 +33,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
 	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
+	"github.com/a2aproject/a2a-go/v2/a2aext/structuredinput"
 	a2agrpc "github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -678,7 +679,11 @@ func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, 
 			extensions:  exts,
 		}))
 	}
-	return a2aclient.NewFromCard(ctx, card, opts...)
+	effectiveCard := cardWithTenantOverride(card, tenantID)
+	if tenantID != "" {
+		verboseLog("propagating tenant %q across A2A requests", tenantID)
+	}
+	return a2aclient.NewFromCard(withTenantContext(ctx), effectiveCard, opts...)
 }
 
 // isTTY reports whether stdout is an interactive terminal.
@@ -893,7 +898,7 @@ func printSkills(skills []a2a.AgentSkill) {
 }
 
 func runDescribe(_ *cobra.Command, args []string) {
-	ctx := context.Background()
+	ctx := withTenantContext(context.Background())
 
 	if len(args) > 0 && args[0] != "" {
 		serviceURL = args[0]
@@ -908,6 +913,25 @@ func runDescribe(_ *cobra.Command, args []string) {
 
 	if discoverExtended {
 		card = fetchExtendedCard(ctx, card)
+	}
+
+	var sigResults []signatureCheckResult
+	if discoverVerifySignature {
+		var rawCard json.RawMessage
+		if discoverExtended {
+			rawCard, err = json.Marshal(card)
+		} else {
+			rawCard, err = fetchRawAgentCard(ctx, serviceURL)
+		}
+		if err != nil {
+			fatalCode(ErrCardInvalid, "failed to fetch raw AgentCard for signature verification", err,
+				"Verify the AgentCard endpoint is reachable")
+		}
+		sigResults, err = verifyAgentCardSignatures(ctx, rawCard, card, discoverJWKSURLs, discoverPublicKeyPath)
+		if err != nil {
+			fatalCode(ErrCardInvalid, "AgentCard signature verification failed", err,
+				"Pass a trusted --jwks-url <url> or --public-key <file> matching the card's signing key")
+		}
 	}
 
 	if disableTUI {
@@ -938,6 +962,13 @@ func runDescribe(_ *cobra.Command, args []string) {
 	if len(formats) > 0 {
 		fmt.Printf("Supported Bindings: %s\n", strings.Join(formats, ", "))
 	}
+	if tenants := interfaceTenants(card); len(tenants) > 0 {
+		fmt.Printf("Tenants: %s\n", strings.Join(tenants, ", "))
+	}
+	printCardSignatures(card)
+	if len(sigResults) > 0 {
+		printSignatureVerification(sigResults)
+	}
 
 	fmt.Printf("Capabilities: [Streaming: %v]\n", card.Capabilities.Streaming)
 
@@ -952,7 +983,7 @@ func runDescribe(_ *cobra.Command, args []string) {
 }
 
 func handleSendImmediate(ctx context.Context, client *a2aclient.Client, params *a2a.SendMessageRequest, card *a2a.AgentCard) {
-	params.Config = &a2a.SendMessageConfig{ReturnImmediately: true}
+	params.Config = buildSendConfig(true)
 	result, err := client.SendMessage(ctx, params)
 	if err != nil {
 		hint := protocolErrorHint(err, card, "Check service connectivity or skill availability")
@@ -976,7 +1007,7 @@ func handleSendImmediate(ctx context.Context, client *a2aclient.Client, params *
 }
 
 func handleSendWait(ctx context.Context, client *a2aclient.Client, params *a2a.SendMessageRequest, card *a2a.AgentCard) {
-	params.Config = &a2a.SendMessageConfig{ReturnImmediately: false}
+	params.Config = buildSendConfig(false)
 	if outputMode == "tui" {
 		fmt.Printf("Invoking A2A Service (Blocking)...\n\n")
 	}
@@ -1100,7 +1131,11 @@ func runSend(cmd *cobra.Command, args []string) {
 	}
 
 	messageText := resolveSendMessageText(args)
-	ctx := cmd.Context()
+	ctx := withTenantContext(cmd.Context())
+
+	if structuredInputArg != "" {
+		extensions = append(extensions, structuredinput.URI)
+	}
 
 	card, err := resolveAgentCard(ctx, serviceURL)
 	if err != nil {
@@ -1112,15 +1147,29 @@ func runSend(cmd *cobra.Command, args []string) {
 		fatalf("failed to create client", err, "Verify your --token or configuration settings")
 	}
 
+	// If replying to an input-required task with --structured-input and no
+	// explicit --input-id, check the pending structured input request ID first.
+	if structuredInputArg != "" && structuredInputID == "" && targetTaskID != "" {
+		if t, getErr := client.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(targetTaskID)}); getErr == nil && t != nil {
+			if pending, pErr := structuredinput.PendingRequest(t); pErr == nil && pending != nil && pending.ID != "" {
+				structuredInputID = pending.ID
+				verboseLog("auto-populated structured input request ID %q from task %s", structuredInputID, targetTaskID)
+			}
+		}
+	}
+
 	msg, err := buildMessage(messageText)
 	if err != nil {
-		fatalf("failed to build message", err, "Check --json/--parts/--attach/--data flags for valid input")
+		fatalf("failed to build message", err, "Check --json/--parts/--attach/--data/--structured-input flags for valid input")
 	}
 
 	attachTaskContext(ctx, client, msg)
 
 	params := &a2a.SendMessageRequest{
 		Message: msg,
+	}
+	if modes := normalizeStringList(acceptModes); len(modes) > 0 {
+		params.Config = &a2a.SendMessageConfig{AcceptedOutputModes: modes}
 	}
 	if skillID != "" {
 		params.Metadata = map[string]any{"skillId": skillID}
@@ -1345,8 +1394,13 @@ func printTaskHistory(history []*a2a.Message) {
 
 func runCancel(_ *cobra.Command, args []string) {
 	taskID := args[0]
-	ctx := context.Background()
+	ctx := withTenantContext(context.Background())
 	verboseLog("CancelTask: %s", taskID)
+
+	meta, err := parseMetadataFlags(cancelMetadata)
+	if err != nil {
+		fatalCode(ErrUsage, "invalid --metadata argument", err, "Pass --metadata key=value or --metadata '{\"reason\":\"...\"}'")
+	}
 
 	card, err := resolveAgentCard(ctx, serviceURL)
 	if err != nil {
@@ -1360,7 +1414,7 @@ func runCancel(_ *cobra.Command, args []string) {
 
 	tid := a2a.TaskID(taskID)
 
-	task, err := client.CancelTask(ctx, &a2a.CancelTaskRequest{ID: tid})
+	task, err := client.CancelTask(ctx, &a2a.CancelTaskRequest{ID: tid, Metadata: meta})
 	if err != nil {
 		hint := protocolErrorHint(err, card, "Check the task ID or verify the server state")
 		fatalf("failed to cancel task", err, hint)
@@ -1393,7 +1447,7 @@ func resolveCredentials() {
 }
 
 func main() {
-	cobra.OnInitialize(initConfig, resolveAliasEnv, resolveOutputMode, resolveCredentials)
+	cobra.OnInitialize(initConfig, resolveAliasEnv, resolveTenantEnv, resolveOutputMode, resolveCredentials)
 
 	addGlobalFlags(rootCmd)
 
@@ -1423,7 +1477,7 @@ GetExtendedAgentCard protocol RPC.
 		Args: cobra.MaximumNArgs(1),
 		Run:  runDescribe,
 	}
-	describeCmd.Flags().BoolVar(&discoverExtended, "extended", false, "Fetch the authenticated extended AgentCard")
+	addDiscoverFlags(describeCmd)
 
 	var sendCmd = &cobra.Command{
 		Use:     "send [message]",
@@ -1519,6 +1573,9 @@ download artifacts to a directory.`,
 	sendCmd.Flags().StringVar(&messageBodyJSON, "json", "", "Complete Message as a JSON object (overrides text arg and other input flags)")
 	sendCmd.Flags().StringArrayVar(&attachFiles, "attach", nil, "Attach a file as a message part (repeatable; MIME type auto-detected)")
 	sendCmd.Flags().StringArrayVar(&dataArgs, "data", nil, "Add a JSON value as a DataPart (repeatable)")
+	sendCmd.Flags().StringSliceVar(&acceptModes, "accept", nil, "Accepted output MIME types for the agent response (repeatable or comma-separated)")
+	sendCmd.Flags().StringVar(&structuredInputArg, "structured-input", "", "Structured input JSON response (or @file) for an input-required task (auto-activates structuredinput extension)")
+	sendCmd.Flags().StringVar(&structuredInputID, "input-id", "", "Request ID for --structured-input (auto-detected from --task when omitted)")
 
 	addSubscribeFlags(watchCmd)
 
@@ -1558,6 +1615,7 @@ already have completed or be in a non-cancelable state.`,
 		Args: cobra.ExactArgs(1),
 		Run:  runCancel,
 	}
+	addCancelFlags(cancelCmd)
 
 	rootCmd.Run = func(cmd *cobra.Command, _ []string) {
 		if v, _ := cmd.Flags().GetBool("version"); v {
@@ -1769,6 +1827,7 @@ func displayTaskResult(task *a2a.Task, outDir string) {
 	}
 
 	fmt.Printf("Task Status: [%s]\n", stateStyle.Render(state))
+	renderStructuredInputPrompt(task)
 
 	if len(task.Artifacts) == 0 {
 		fmt.Println("No artifacts produced.")

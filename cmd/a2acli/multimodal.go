@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aext/structuredinput"
 )
 
 // Multi-modal input flag vars wired in main() on sendCmd.
@@ -39,7 +40,7 @@ var (
 // satisfy the "some input required" check without a positional text arg.
 func hasMultimodalInput() bool {
 	return messageBodyJSON != "" || messagePartsJSON != "" ||
-		len(attachFiles) > 0 || len(dataArgs) > 0
+		len(attachFiles) > 0 || len(dataArgs) > 0 || structuredInputArg != ""
 }
 
 // buildMessage constructs an a2a.Message from all active input flags.
@@ -96,11 +97,31 @@ func buildMessage(textArg string) (*a2a.Message, error) {
 		verboseLog("--data[%d]: DataPart added", i)
 	}
 
-	if len(parts) == 0 {
-		return nil, fmt.Errorf("no message content: provide text, pipe via stdin, or use --json/--parts/--attach/--data")
+	// --structured-input: parse JSON (or @file) and attach an a2aext/structuredinput response part.
+	var msgExtensions []string
+	if structuredInputArg != "" {
+		payload, err := parseStructuredInputPayload(structuredInputArg)
+		if err != nil {
+			return nil, fmt.Errorf("--structured-input: %w", err)
+		}
+		siPart, err := structuredinput.NewResponsePart(structuredInputID, payload)
+		if err != nil {
+			return nil, fmt.Errorf("--structured-input: %w", err)
+		}
+		parts = append(parts, siPart)
+		msgExtensions = append(msgExtensions, structuredinput.URI)
+		verboseLog("--structured-input: response part added (id=%q)", structuredInputID)
 	}
 
-	return a2a.NewMessage(a2a.MessageRoleUser, parts...), nil
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("no message content: provide text, pipe via stdin, or use --json/--parts/--attach/--data/--structured-input")
+	}
+
+	msg := a2a.NewMessage(a2a.MessageRoleUser, parts...)
+	if len(msgExtensions) > 0 {
+		msg.Extensions = msgExtensions
+	}
+	return msg, nil
 }
 
 // jsonPartDescriptor is the wire shape for a single part in a --parts JSON array.
