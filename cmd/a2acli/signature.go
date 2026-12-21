@@ -452,7 +452,7 @@ func printCardSignatures(card *a2a.AgentCard) {
 			parts = append(parts, strings.Join(meta, " "))
 		}
 	}
-	fmt.Printf("Signatures: %d (%s)\n", len(infos), strings.Join(parts, "; "))
+	fmt.Printf("%s %d (%s)\n", StyleMuted.Render("Signatures:"), len(infos), strings.Join(parts, "; "))
 }
 
 func printSignatureVerification(results []signatureCheckResult) {

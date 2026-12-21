@@ -818,51 +818,51 @@ func printSecurityScheme(name string, scheme a2a.SecurityScheme) {
 		if s.BearerFormat != "" {
 			label += " (" + s.BearerFormat + ")"
 		}
-		fmt.Printf("  %s: http/%s\n", name, label)
-		fmt.Printf("    Hint: pass via --token <value>\n")
+		fmt.Printf("  %s: http/%s\n", StyleID.Render(name), label)
+		fmt.Printf("    %s\n", StyleMuted.Render("Hint: pass via --token <value>"))
 		verboseLog("security scheme %q: http scheme=%s bearerFormat=%s", name, s.Scheme, s.BearerFormat)
 	case a2a.OAuth2SecurityScheme:
-		fmt.Printf("  %s: oauth2\n", name)
+		fmt.Printf("  %s: oauth2\n", StyleID.Render(name))
 		if s.Oauth2MetadataURL != "" {
-			fmt.Printf("    Metadata URL: %s\n", s.Oauth2MetadataURL)
+			fmt.Printf("    %s %s\n", StyleMuted.Render("Metadata URL:"), s.Oauth2MetadataURL)
 		}
 		switch f := s.Flows.(type) {
 		case a2a.AuthorizationCodeOAuthFlow:
-			fmt.Printf("    Flow:         authorization_code\n")
+			fmt.Printf("    %s authorization_code\n", StyleMuted.Render("Flow:        "))
 			if f.TokenURL != "" {
-				fmt.Printf("    Token URL:    %s\n", f.TokenURL)
+				fmt.Printf("    %s %s\n", StyleMuted.Render("Token URL:   "), f.TokenURL)
 			}
 			if f.AuthorizationURL != "" {
-				fmt.Printf("    Auth URL:     %s\n", f.AuthorizationURL)
+				fmt.Printf("    %s %s\n", StyleMuted.Render("Auth URL:    "), f.AuthorizationURL)
 			}
 		case a2a.ClientCredentialsOAuthFlow:
-			fmt.Printf("    Flow:         client_credentials\n")
+			fmt.Printf("    %s client_credentials\n", StyleMuted.Render("Flow:        "))
 			if f.TokenURL != "" {
-				fmt.Printf("    Token URL:    %s\n", f.TokenURL)
+				fmt.Printf("    %s %s\n", StyleMuted.Render("Token URL:   "), f.TokenURL)
 			}
 		case a2a.DeviceCodeOAuthFlow:
-			fmt.Printf("    Flow:         device_code\n")
+			fmt.Printf("    %s device_code\n", StyleMuted.Render("Flow:        "))
 			if f.TokenURL != "" {
-				fmt.Printf("    Token URL:    %s\n", f.TokenURL)
+				fmt.Printf("    %s %s\n", StyleMuted.Render("Token URL:   "), f.TokenURL)
 			}
 		}
-		fmt.Printf("    Hint: run 'a2acli auth login -u %s' or pass via --token <jwt>\n", serviceURL)
+		fmt.Printf("    %s\n", StyleMuted.Render(fmt.Sprintf("Hint: run 'a2acli auth login -u %s' or pass via --token <jwt>", serviceURL)))
 		verboseLog("security scheme %q: oauth2 metadataURL=%s flows=%T", name, s.Oauth2MetadataURL, s.Flows)
 	case a2a.APIKeySecurityScheme:
-		fmt.Printf("  %s: apiKey in %s (header: %s)\n", name, s.Location, s.Name)
-		fmt.Printf("    Hint: pass via --auth \"%s: <key>\"\n", s.Name)
+		fmt.Printf("  %s: apiKey in %s (header: %s)\n", StyleID.Render(name), s.Location, s.Name)
+		fmt.Printf("    %s\n", StyleMuted.Render(fmt.Sprintf("Hint: pass via --auth %q", s.Name+": <key>")))
 		verboseLog("security scheme %q: apiKey location=%s name=%s", name, s.Location, s.Name)
 	case a2a.OpenIDConnectSecurityScheme:
-		fmt.Printf("  %s: openIdConnect\n", name)
+		fmt.Printf("  %s: openIdConnect\n", StyleID.Render(name))
 		if s.OpenIDConnectURL != "" {
-			fmt.Printf("    Discovery: %s\n", s.OpenIDConnectURL)
+			fmt.Printf("    %s %s\n", StyleMuted.Render("Discovery:"), s.OpenIDConnectURL)
 		}
 		verboseLog("security scheme %q: openIdConnect url=%s", name, s.OpenIDConnectURL)
 	case a2a.MutualTLSSecurityScheme:
-		fmt.Printf("  %s: mutualTLS\n", name)
+		fmt.Printf("  %s: mutualTLS\n", StyleID.Render(name))
 		verboseLog("security scheme %q: mutualTLS", name)
 	default:
-		fmt.Printf("  %s: (unrecognised scheme type %T)\n", name, scheme)
+		fmt.Printf("  %s: (unrecognised scheme type %T)\n", StyleID.Render(name), scheme)
 	}
 }
 
@@ -870,19 +870,19 @@ func printSkills(skills []a2a.AgentSkill) {
 	if len(skills) == 0 {
 		return
 	}
-	fmt.Printf("\nSkills:\n")
+	fmt.Printf("\n%s\n", StyleAccent.Render("Skills:"))
 	for _, s := range skills {
-		fmt.Printf("  - [%s] %s\n", s.ID, s.Name)
+		fmt.Printf("  - [%s] %s\n", StyleID.Render(s.ID), StyleCommand.Render(s.Name))
 		if s.Description != "" {
-			fmt.Printf("    Description: %s\n", s.Description)
+			fmt.Printf("    %s %s\n", StyleMuted.Render("Description:"), s.Description)
 		}
 		if len(s.SecurityRequirements) > 0 {
 			for _, req := range s.SecurityRequirements {
 				for schemeName, scopes := range req {
 					if len(scopes) > 0 {
-						fmt.Printf("    Security: %s [scopes: %s]\n", schemeName, strings.Join(scopes, ", "))
+						fmt.Printf("    %s %s [scopes: %s]\n", StyleMuted.Render("Security:"), StyleID.Render(string(schemeName)), strings.Join(scopes, ", "))
 					} else {
-						fmt.Printf("    Security: %s\n", schemeName)
+						fmt.Printf("    %s %s\n", StyleMuted.Render("Security:"), StyleID.Render(string(schemeName)))
 					}
 				}
 			}
@@ -935,12 +935,12 @@ func runDescribe(_ *cobra.Command, args []string) {
 		return
 	}
 
-	fmt.Printf("Agent: %s\n", card.Name)
+	fmt.Printf("%s %s\n", StyleMuted.Render("Agent:"), StyleAccent.Render(card.Name))
 	if card.Version != "" {
-		fmt.Printf("Version: %s\n", card.Version)
+		fmt.Printf("%s %s\n", StyleMuted.Render("Version:"), card.Version)
 	}
 	if card.Description != "" {
-		fmt.Printf("Description: %s\n", card.Description)
+		fmt.Printf("%s %s\n", StyleMuted.Render("Description:"), card.Description)
 	}
 
 	var formats []string
@@ -953,20 +953,24 @@ func runDescribe(_ *cobra.Command, args []string) {
 		}
 	}
 	if len(formats) > 0 {
-		fmt.Printf("Supported Bindings: %s\n", strings.Join(formats, ", "))
+		fmt.Printf("%s %s\n", StyleMuted.Render("Supported Bindings:"), StyleCommand.Render(strings.Join(formats, ", ")))
 	}
 	if tenants := interfaceTenants(card); len(tenants) > 0 {
-		fmt.Printf("Tenants: %s\n", strings.Join(tenants, ", "))
+		fmt.Printf("%s %s\n", StyleMuted.Render("Tenants:"), StyleID.Render(strings.Join(tenants, ", ")))
 	}
 	printCardSignatures(card)
 	if len(sigResults) > 0 {
 		printSignatureVerification(sigResults)
 	}
 
-	fmt.Printf("Capabilities: [Streaming: %v]\n", card.Capabilities.Streaming)
+	streamingVal := StyleMuted.Render("false")
+	if card.Capabilities.Streaming {
+		streamingVal = StylePass.Render("true")
+	}
+	fmt.Printf("%s [Streaming: %s]\n", StyleMuted.Render("Capabilities:"), streamingVal)
 
 	if len(card.SecuritySchemes) > 0 {
-		fmt.Printf("\nSecurity Schemes:\n")
+		fmt.Printf("\n%s\n", StyleAccent.Render("Security Schemes:"))
 		for name, scheme := range card.SecuritySchemes {
 			printSecurityScheme(string(name), scheme)
 		}

@@ -8,17 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.5.0] - 2026-12-20
+## [2.5.0] - 2026-12-21
 
 ### Added
 
 - **Interactive Chat REPL (`[a2ac-srx]`):** Add `a2acli chat [url]` (alias `repl`, flag `--skill/-s`) powered by Bubble Tea v2 (`charm.land/bubbletea/v2` + `bubbles/v2/{textinput,spinner}`) for interactive multi-turn conversations, with automatic `contextID` continuity, active `taskID` retention on `input-required`/`auth-required`, slash commands (`/help`, `/card`, `/context`, `/new`, `/exit`), and a line-oriented fallback for non-TTY, `-o text`, `-o json`, and piped stdin.
-- **SDK OAuth Manager & Device Grant (`[a2ac-xpd]`):** Adopt `a2a-go/v2/a2aclient/oauth` (`oauth.Manager` + `Plugin()`) backed by a `0600` XDG `FileGrantStore` (`$XDG_CONFIG_HOME/a2acli/oauth-grants`), add RFC 9728 Protected Resource Metadata discovery, and add `--device` (RFC 8628 Device Authorization Grant for headless/SSH terminals), `--issuer`, and `--scope` flags to `a2acli auth login`, while keeping legacy Mithlond CIMD loopback PKCE as a fallback and surfacing actionable hints on `SignInRequiredError`.
+- **SDK OAuth Manager & Device Grant (`[a2ac-xpd]`):** Adopt `a2a-go/v2/a2aclient/oauth` (`oauth.Manager` + `Plugin()`) backed by a `0600` XDG `FileGrantStore` (`$XDG_CONFIG_HOME/a2acli/oauth-grants`), add RFC 9728 Protected Resource Metadata discovery, and add `--device` (RFC 8628 Device Authorization Grant for headless/SSH terminals), `--issuer`, and `--scope` flags to `a2acli auth login`, while keeping legacy Mithlond CIMD loopback PKCE as a fallback, surfacing actionable hints on `SignInRequiredError`, and covering the full flow with an offline `oauthtest` e2e suite.
 - **Conditional `ETag` AgentCard Caching (`[a2ac-xpd]`):** Store HTTP `ETag` alongside cached AgentCards and revalidate expired entries with `If-None-Match` (`304 Not Modified`) before re-downloading card payloads.
 
 ### Changed
 
-- **Charm v2 TUI & Styling Migration (`[a2ac-qhj]`):** Migrate TUI and terminal styling dependencies from deprecated `github.com/charmbracelet/{bubbletea,bubbles,lipgloss}` v1 packages to `charm.land/{bubbletea,bubbles,lipgloss}/v2` (`bubbletea/v2 v2.4.1`, `bubbles/v2 v2.2.2`, `lipgloss/v2 v2.1.1`) with automatic ANSI-free plain-text degradation on non-TTY pipes, `NO_COLOR`, and `-o text`.
+- **Charm v2 TUI & Styling Migration (`[a2ac-qhj]`):** Migrate TUI and terminal styling dependencies from deprecated `github.com/charmbracelet/{bubbletea,bubbles,lipgloss}` v1 packages to `charm.land/{bubbletea,bubbles,lipgloss}/v2` (`bubbletea/v2 v2.4.1`, `bubbles/v2 v2.2.2`, `lipgloss/v2 v2.1.1`) and apply semantic Ayu `Style*` tokens to `a2acli discover` output, with automatic ANSI-free plain-text degradation on non-TTY pipes, `NO_COLOR`, and `-o text`.
 
 ## [2.4.0] - 2026-12-20
 
