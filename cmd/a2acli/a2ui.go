@@ -19,8 +19,8 @@ import (
 	"fmt"
 	"os"
 
+	"charm.land/lipgloss/v2"
 	"github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/ghchinoy/a2acli/internal/conformance"
 	"github.com/ghchinoy/a2acli/internal/conformance/a2ui"
 	"github.com/spf13/cobra"

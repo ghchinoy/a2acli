@@ -22,8 +22,8 @@ import (
 	"os"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/ghchinoy/a2acli/internal/oauth"
 	"github.com/spf13/cobra"
 )

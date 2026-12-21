@@ -19,10 +19,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	sdkoauth "github.com/a2aproject/a2a-go/v2/a2aclient/oauth"
 	"github.com/ghchinoy/a2acli/internal/oauth"
 	"github.com/spf13/cobra"
 )
@@ -30,6 +33,9 @@ import (
 var (
 	authClientID     string
 	authClientSecret string
+	authIssuer       string
+	authDeviceFlow   bool
+	authScopes       []string
 )
 
 // setupAuthCmd builds the `auth` command group.
@@ -50,22 +56,27 @@ own metadata document (` + oauth.CIMDURL + `).`,
 	loginCmd := &cobra.Command{
 		Use:   "login",
 		Short: "Obtain an OAuth 2.1 token for a service",
-		Long: `Drive an OAuth 2.1 auth-code + PKCE flow against the service's
-advertised authorization server. Opens a browser for the user to authenticate.
+		Long: `Drive an OAuth 2.0/2.1 login flow against the service's advertised
+authorization server (discovered from the AgentCard or RFC 9728 Protected
+Resource Metadata via a2a-go's a2aclient/oauth.Manager).
 
-The service's AgentCard must advertise an OAuth2SecurityScheme with an
-authorization URL and token endpoint. Use --client-id/--client-secret for
-non-interactive client credentials flow instead.
+Supports:
+  - Authorization Code + PKCE (browser loopback redirect)
+  - Device Authorization Grant (--device, RFC 8628) for headless/SSH terminals
 
-Callback server binds to ` + oauth.RedirectURI + ` (pre-registered in the
-mithlond consent SPA). Port 8080 must be free.`,
+Client identity defaults to a2acli's CIMD document (` + oauth.CIMDURL + `),
+or can be overridden with --client-id and --issuer.`,
 		Example: `  a2acli auth login --service-url https://eldamo.mithlond.com
-  a2acli auth login -u https://eldamo.mithlond.com --client-id myid --client-secret mysecret`,
+  a2acli auth login --service-url https://agent.example.com --device
+  a2acli auth login -u https://agent.example.com --issuer https://auth.example.com --client-id my-client`,
 		Args: cobra.NoArgs,
 		Run:  runAuthLogin,
 	}
-	loginCmd.Flags().StringVar(&authClientID, "client-id", "", "Client ID for client credentials flow (non-interactive)")
+	loginCmd.Flags().StringVar(&authClientID, "client-id", "", "OAuth client ID (for pre-registered AS or client credentials)")
 	loginCmd.Flags().StringVar(&authClientSecret, "client-secret", "", "Client secret for client credentials flow")
+	loginCmd.Flags().StringVar(&authIssuer, "issuer", "", "Authorization Server issuer URL matching --client-id")
+	loginCmd.Flags().BoolVar(&authDeviceFlow, "device", false, "Use OAuth 2.0 Device Authorization Grant (RFC 8628) for headless/SSH terminals")
+	loginCmd.Flags().StringSliceVar(&authScopes, "scope", nil, "OAuth scope(s) to request (repeatable or comma-separated)")
 
 	// status
 	statusCmd := &cobra.Command{
@@ -138,12 +149,67 @@ func newState() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
+// newCLIOAuthManager builds an a2aclient/oauth.Manager backed by a2acli's
+// XDG file grant store and CIMD DefaultClientID.
+func newCLIOAuthManager() (*sdkoauth.Manager, *oauth.FileGrantStore, error) {
+	store, err := oauth.NewFileGrantStore("")
+	if err != nil {
+		return nil, nil, err
+	}
+	var regs []sdkoauth.Registration
+	if authClientID != "" && authIssuer != "" {
+		regs = append(regs, sdkoauth.Registration{
+			Authority: authIssuer,
+			ClientID:  authClientID,
+			Scopes:    normalizeStringList(authScopes),
+		})
+	}
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	return oauth.NewSDKManager(store, httpClient, regs...), store, nil
+}
+
 func runAuthLogin(cmd *cobra.Command, _ []string) {
 	ctx := cmd.Context()
 
-	card, err := resolveAgentCard(ctx, serviceURL)
-	if err != nil {
-		fatalf("failed to resolve AgentCard", err, "Check --service-url or A2ACLI_SERVICE_URL")
+	card, cardErr := resolveAgentCard(ctx, serviceURL)
+	if cardErr != nil {
+		verboseLog("AgentCard fetch failed (%v); attempting RFC 9728 Protected Resource Metadata discovery", cardErr)
+	}
+
+	// Non-interactive client credentials flow when --client-secret is supplied.
+	if authClientID != "" && authClientSecret != "" {
+		scheme := oauthSchemeFromCard(card)
+		_, tokenURL := authURLsFromScheme(scheme)
+		if tokenURL == "" {
+			fatalf("no token URL in OAuth2 scheme", fmt.Errorf("serviceURL=%s", serviceURL),
+				"The AgentCard's OAuth2SecurityScheme must include a token endpoint")
+		}
+		runClientCredentials(ctx, tokenURL)
+		return
+	}
+
+	// Prefer a2a-go's oauth.Manager for RFC 9728 Protected Resource Metadata
+	// discovery, Device Authorization Grant (--device), and standards-based PKCE.
+	mgr, _, mgrErr := newCLIOAuthManager()
+	if mgrErr == nil {
+		req, discErr := discoverOAuthRequirement(ctx, mgr, serviceURL, card)
+		if discErr == nil && req != nil {
+			if runSDKOAuthSignIn(ctx, mgr, req) {
+				return
+			}
+		} else if discErr != nil {
+			verboseLog("oauth.Manager discovery fallback: %v", discErr)
+		}
+	}
+
+	// Fallback for AgentCards declaring inline-only OAuth2 endpoints without an
+	// AS issuer/metadata document (legacy Mithlond CIMD loopback flow).
+	if cardErr != nil {
+		fatalf("failed to resolve AgentCard", cardErr, "Check --service-url or A2ACLI_SERVICE_URL")
+	}
+	if authDeviceFlow {
+		fatalf("device authorization flow unavailable", fmt.Errorf("no device authorization endpoint discovered for %s", serviceURL),
+			"Ensure the server publishes OAuth 2.0 Device Authorization metadata (RFC 8628) or Protected Resource Metadata (RFC 9728)")
 	}
 
 	scheme := oauthSchemeFromCard(card)
@@ -157,20 +223,78 @@ func runAuthLogin(cmd *cobra.Command, _ []string) {
 		fatalf("no token URL in OAuth2 scheme", fmt.Errorf("flows=%T", scheme.Flows),
 			"The AgentCard's OAuth2SecurityScheme must include a token endpoint")
 	}
-
-	verboseLog("oauth2: authURL=%s tokenURL=%s", authURL, tokenURL)
-
-	// Client credentials flow (non-interactive).
-	if authClientID != "" {
-		runClientCredentials(ctx, tokenURL)
-		return
-	}
-
-	// Auth-code + PKCE flow requires an authorization URL.
 	if authURL == "" {
 		fatalf("no authorization URL in OAuth2 scheme", fmt.Errorf("flows=%T", scheme.Flows),
-			"Use --client-id/--client-secret for client credentials flow, or check the AgentCard")
+			"Use --device for Device Grant or --client-id/--client-secret for client credentials")
 	}
+
+	verboseLog("oauth2 (legacy loopback): authURL=%s tokenURL=%s", authURL, tokenURL)
+	runLegacyPKCELogin(ctx, authURL, tokenURL)
+}
+
+func discoverOAuthRequirement(ctx context.Context, mgr *sdkoauth.Manager, targetURL string, card *a2a.AgentCard) (*sdkoauth.Requirement, error) {
+	if card != nil {
+		ifaceURL := targetURL
+		if len(card.SupportedInterfaces) > 0 && card.SupportedInterfaces[0].URL != "" {
+			ifaceURL = card.SupportedInterfaces[0].URL
+		}
+		if req, err := mgr.Discover(ctx, ifaceURL, card); err == nil && req != nil {
+			return req, nil
+		}
+	}
+	return mgr.Discover(ctx, targetURL, nil)
+}
+
+func runSDKOAuthSignIn(ctx context.Context, mgr *sdkoauth.Manager, req *sdkoauth.Requirement) bool {
+	opts := sdkoauth.SignInOptions{
+		Scopes: normalizeStringList(authScopes),
+	}
+	if authDeviceFlow {
+		opts.ShowCode = printDeviceCode
+	} else {
+		opts.ShowURL = func(authURL string) {
+			fmt.Printf("Opening browser for authentication...\n")
+			fmt.Printf("If the browser does not open, visit:\n  %s\n\n", authURL)
+			if err := oauth.OpenBrowser(authURL); err != nil {
+				verboseLog("browser open failed: %v (user must navigate manually)", err)
+			}
+		}
+		opts.ShowCode = printDeviceCode
+	}
+
+	signInCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+
+	grant, err := mgr.SignIn(signInCtx, req, opts)
+	if err != nil {
+		if !authDeviceFlow && errors.Is(err, sdkoauth.ErrNoAuthorizationEndpoint) {
+			return false
+		}
+		fatalf("OAuth sign-in failed", err, "Verify authorization server endpoints or pass --issuer and --client-id")
+	}
+
+	fmt.Printf("Authenticated via OAuth (%s). Grant stored for %s\n", grant.Endpoints.Issuer, grant.Resource)
+	if !grant.ExpiresAt.IsZero() {
+		fmt.Printf("Expires: %s\n", grant.ExpiresAt.Format(time.RFC3339))
+	}
+	return true
+}
+
+func printDeviceCode(dc sdkoauth.DeviceCode) {
+	fmt.Printf("Device Authorization Required:\n")
+	if dc.VerificationURIComplete != "" {
+		fmt.Printf("  Visit: %s\n", dc.VerificationURIComplete)
+	} else {
+		fmt.Printf("  Visit: %s\n", dc.VerificationURI)
+		fmt.Printf("  Code:  %s\n", dc.UserCode)
+	}
+	if !dc.ExpiresAt.IsZero() {
+		fmt.Printf("  Expires: %s\n", dc.ExpiresAt.Format(time.RFC3339))
+	}
+	fmt.Printf("Waiting for authorization...\n")
+}
+
+func runLegacyPKCELogin(ctx context.Context, authURL, tokenURL string) {
 
 	pkce, err := oauth.NewChallenge()
 	if err != nil {
@@ -243,7 +367,38 @@ func runClientCredentials(ctx context.Context, _ string) {
 	_ = ctx
 }
 
-func runAuthStatus(_ *cobra.Command, _ []string) {
+func runAuthStatus(cmd *cobra.Command, _ []string) {
+	// Check SDK oauth.Manager grant store first.
+	if store, err := oauth.NewFileGrantStore(""); err == nil {
+		if g, gErr := store.FindByResource(cmd.Context(), serviceURL); gErr == nil && g != nil {
+			expired := !g.ExpiresAt.IsZero() && time.Now().After(g.ExpiresAt)
+			if disableTUI {
+				b, _ := json.MarshalIndent(map[string]any{
+					"service_url": serviceURL,
+					"source":      "sdk-oauth-manager",
+					"issuer":      g.Endpoints.Issuer,
+					"has_token":   g.AccessToken != "",
+					"expires_at":  g.ExpiresAt,
+					"expired":     expired,
+					"has_refresh": g.RefreshToken != "",
+					"scopes":      g.GrantedScopes,
+				}, "", "  ")
+				fmt.Println(string(b))
+				return
+			}
+			fmt.Printf("OAuth Grant for %s (issuer: %s):\n", serviceURL, g.Endpoints.Issuer)
+			if expired {
+				fmt.Printf("  Status:  EXPIRED\n")
+			} else if g.ExpiresAt.IsZero() {
+				fmt.Printf("  Status:  valid (no expiry)\n")
+			} else {
+				fmt.Printf("  Status:  valid (expires %s)\n", g.ExpiresAt.Format(time.RFC3339))
+			}
+			fmt.Printf("  Refresh: %v\n", g.RefreshToken != "")
+			return
+		}
+	}
+
 	tok, err := oauth.LoadToken(serviceURL)
 	if err != nil {
 		fatalf("failed to load token", err, "")
@@ -279,7 +434,10 @@ func runAuthStatus(_ *cobra.Command, _ []string) {
 	fmt.Printf("  Refresh: %v\n", tok.RefreshToken != "")
 }
 
-func runAuthLogout(_ *cobra.Command, _ []string) {
+func runAuthLogout(cmd *cobra.Command, _ []string) {
+	if store, err := oauth.NewFileGrantStore(""); err == nil {
+		_ = store.DeleteByResource(cmd.Context(), serviceURL)
+	}
 	if err := oauth.DeleteToken(serviceURL); err != nil {
 		fatalf("failed to delete token", err, "")
 	}
@@ -287,6 +445,15 @@ func runAuthLogout(_ *cobra.Command, _ []string) {
 }
 
 func runAuthToken(cmd *cobra.Command, _ []string) {
+	if store, err := oauth.NewFileGrantStore(""); err == nil {
+		if g, gErr := store.FindByResource(cmd.Context(), serviceURL); gErr == nil && g != nil && g.AccessToken != "" {
+			if g.ExpiresAt.IsZero() || time.Now().Before(g.ExpiresAt) {
+				fmt.Print(g.AccessToken)
+				return
+			}
+		}
+	}
+
 	tok, err := oauth.LoadValidToken(cmd.Context(), serviceURL)
 	if err != nil {
 		fatalf("failed to load token", err, "")

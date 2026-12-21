@@ -20,10 +20,10 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 )
 
 var (
@@ -56,7 +56,7 @@ type doneMsg struct{}
 func initialModel(sub <-chan streamMsg, outDir string) model {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
-	s.Style = StyleAccent
+	s.Style = StyleAccent.Lipgloss()
 	return model{
 		sub:      sub,
 		spinner:  s,
@@ -85,7 +85,7 @@ func (m model) waitForActivity() tea.Cmd {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		if msg.String() == "q" || msg.String() == "ctrl+c" {
 			m.quitting = true
 			return m, tea.Quit
@@ -163,7 +163,7 @@ func (m *model) handleStatusUpdate(v *a2a.TaskStatusUpdateEvent) {
 		}
 	}
 
-	var stateStyle lipgloss.Style
+	var stateStyle ttyStyle
 	switch v.Status.State {
 	case a2a.TaskStateCompleted:
 		stateStyle = StylePass
@@ -214,9 +214,9 @@ func (m *model) handleArtifactUpdate(v *a2a.TaskArtifactUpdateEvent) {
 	}
 }
 
-func (m model) View() string {
+func (m model) View() tea.View {
 	if m.err != nil {
-		return ""
+		return tea.NewView("")
 	}
 
 	// Status Bar
@@ -248,10 +248,10 @@ func (m model) View() string {
 		width = 0
 	}
 
-	return docStyle.Width(width).Render(fmt.Sprintf(
+	return tea.NewView(docStyle.Width(width).Render(fmt.Sprintf(
 		"%s\n\n%s\n\n%s",
 		history,
 		statusLine,
 		StyleMuted.Render("(ctrl+c to quit)"),
-	))
+	)))
 }

@@ -29,14 +29,14 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
+	sdkoauth "github.com/a2aproject/a2a-go/v2/a2aclient/oauth"
 	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
 	"github.com/a2aproject/a2a-go/v2/a2aext/structuredinput"
 	a2agrpc "github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/ghchinoy/a2acli/internal/oauth"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
@@ -320,7 +320,10 @@ func extensionHintFromCard(card *a2a.AgentCard) string {
 
 // protocolErrorHint chooses the most actionable hint for a failed protocol call.
 func protocolErrorHint(err error, card *a2a.AgentCard, fallback string) string {
+	var signInErr *sdkoauth.SignInRequiredError
 	switch {
+	case errors.As(err, &signInErr):
+		return fmt.Sprintf("OAuth sign-in required. Run 'a2acli auth login -u %s' (or add --device for headless terminals)", serviceURL)
 	case isExtensionRequired(err):
 		return extensionHintFromCard(card)
 	case is401(err):
@@ -560,49 +563,49 @@ func getResolver() *agentcard.Resolver {
 }
 
 func resolveAgentCard(ctx context.Context, targetURL string) (*a2a.AgentCard, error) {
+	var prev *cachedCard
 	if !noCache {
-		if cached, err := loadCachedCard(targetURL); err == nil && cached != nil {
-			verboseLog("using cached AgentCard for %s (fetched %s ago)", targetURL, time.Since(cached.FetchedAt).Round(time.Second))
-			return cached.Card, nil
+		if cached, fresh, err := loadCachedCardEntry(targetURL); err == nil && cached != nil {
+			if fresh {
+				verboseLog("using cached AgentCard for %s (fetched %s ago)", targetURL, time.Since(cached.FetchedAt).Round(time.Second))
+				return cached.Card, nil
+			}
+			// Keep expired entry so fetchAgentCardWithETag can send If-None-Match.
+			prev = cached
 		}
 	}
 
-	var opts []agentcard.ResolveOption
-	// SPEC §12.1 credential flags also apply to the card fetch. --bearer is the
-	// canonical bearer flag; when both --bearer and the legacy --token are set,
-	// --bearer wins so only one Authorization header is attached (two would be
-	// undefined on the wire).
-	if bearerToken != "" {
-		opts = append(opts, agentcard.WithRequestHeader("Authorization", "Bearer "+bearerToken))
-	} else if authToken != "" {
-		opts = append(opts, agentcard.WithRequestHeader("Authorization", "Bearer "+authToken))
-	}
-	// The card is not known yet at fetch time, so --api-key falls back to the
-	// default X-Api-Key header here. Cookie/query API-key-protected card fetch is
-	// not supported (the declared scheme name and location are only resolved for
-	// the request path in createClient, once the card has been parsed).
-	if apiKey != "" {
-		opts = append(opts, agentcard.WithRequestHeader("X-Api-Key", apiKey))
-	}
-	for _, h := range authHeaders {
-		parts := strings.SplitN(h, ":", 2)
-		if len(parts) == 2 {
-			opts = append(opts, agentcard.WithRequestHeader(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])))
-		} else if len(parts) == 1 && strings.HasPrefix(strings.ToLower(parts[0]), "bearer ") {
-			opts = append(opts, agentcard.WithRequestHeader("Authorization", strings.TrimSpace(parts[0])))
-		}
-	}
-
-	card, err := getResolver().Resolve(ctx, targetURL, opts...)
+	card, etag, err := fetchAgentCardWithETag(ctx, targetURL, prev)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := saveCachedCard(targetURL, card); err != nil {
+	if err := saveCachedCardWithETag(targetURL, card, etag); err != nil {
 		verboseLog("failed to save AgentCard to disk cache: %v", err)
 	}
 
 	return card, nil
+}
+
+func buildTransportFactoryOption(selectedTransport a2a.TransportProtocol, httpClient *http.Client) (a2aclient.FactoryOption, error) {
+	isLegacy03 := protocol == "0.3.0" || strings.HasPrefix(protocol, "0.3")
+	switch selectedTransport {
+	case a2a.TransportProtocolGRPC:
+		if isLegacy03 {
+			return nil, fmt.Errorf("A2A 0.3.0 gRPC transport is not supported in this CLI build to prevent protobuf conflicts")
+		}
+		return a2agrpc.WithGRPCTransport(), nil
+	case a2a.TransportProtocolHTTPJSON:
+		if isLegacy03 {
+			return nil, fmt.Errorf("A2A 0.3.0 does not support REST transport in this CLI")
+		}
+		return a2aclient.WithRESTTransport(httpClient), nil
+	default:
+		if isLegacy03 {
+			return a2aclient.WithCompatTransport("0.3.0", a2a.TransportProtocolJSONRPC, a2av0.NewJSONRPCTransportFactory(a2av0.JSONRPCTransportConfig{Client: httpClient})), nil
+		}
+		return a2aclient.WithJSONRPCTransport(httpClient), nil
+	}
 }
 
 func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, error) {
@@ -614,24 +617,9 @@ func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, 
 		return nil, err
 	}
 
-	var transportOpt a2aclient.FactoryOption
-	switch selectedTransport {
-	case a2a.TransportProtocolGRPC:
-		if protocol == "0.3.0" || strings.HasPrefix(protocol, "0.3") {
-			return nil, fmt.Errorf("A2A 0.3.0 gRPC transport is not supported in this CLI build to prevent protobuf conflicts")
-		}
-		transportOpt = a2agrpc.WithGRPCTransport()
-	case a2a.TransportProtocolHTTPJSON:
-		if protocol == "0.3.0" || strings.HasPrefix(protocol, "0.3") {
-			return nil, fmt.Errorf("A2A 0.3.0 does not support REST transport in this CLI")
-		}
-		transportOpt = a2aclient.WithRESTTransport(httpClient)
-	default:
-		if protocol == "0.3.0" || strings.HasPrefix(protocol, "0.3") {
-			transportOpt = a2aclient.WithCompatTransport("0.3.0", a2a.TransportProtocolJSONRPC, a2av0.NewJSONRPCTransportFactory(a2av0.JSONRPCTransportConfig{Client: httpClient}))
-		} else {
-			transportOpt = a2aclient.WithJSONRPCTransport(httpClient)
-		}
+	transportOpt, err := buildTransportFactoryOption(selectedTransport, httpClient)
+	if err != nil {
+		return nil, err
 	}
 
 	if !forced {
@@ -657,6 +645,11 @@ func createClient(ctx context.Context, card *a2a.AgentCard) (*a2aclient.Client, 
 
 	exts := normalizeExtensions(extensions)
 	opts := []a2aclient.FactoryOption{transportOpt}
+	if resolvedToken == "" && bearerToken == "" && apiKey == "" && len(authHeaders) == 0 {
+		if mgr, _, mgrErr := newCLIOAuthManager(); mgrErr == nil {
+			opts = append(opts, a2aclient.WithPlugins(mgr.Plugin()))
+		}
+	}
 	if resolvedToken != "" || bearerToken != "" || apiKey != "" || len(authHeaders) > 0 || len(svcParams) > 0 || len(exts) > 0 {
 		apiKeyLoc, apiKeyName := apiKeyAttachment(card)
 		if bearerToken != "" {
@@ -1625,7 +1618,7 @@ already have completed or be in a non-cancelable state.`,
 		_ = cmd.Help()
 	}
 
-	rootCmd.AddCommand(describeCmd, sendCmd, watchCmd, getCmd, downloadCmd, cancelCmd, setupConfigCmd(), versionCmd, setupServeCmd(), setupListCmd(), setupPushConfigCmd(), setupConformanceCmd(), setupA2UICmd(), setupAuthCmd())
+	rootCmd.AddCommand(describeCmd, sendCmd, setupChatCmd(), watchCmd, getCmd, downloadCmd, cancelCmd, setupConfigCmd(), versionCmd, setupServeCmd(), setupListCmd(), setupPushConfigCmd(), setupConformanceCmd(), setupA2UICmd(), setupAuthCmd())
 	// Roadmap B: additive noun-verb grammar (`card get`, `task <verb>`) that aliases
 	// the flat verbs above. The flat verbs remain registered and unchanged.
 	rootCmd.AddCommand(setupNounVerbCommands()...)
@@ -1816,7 +1809,7 @@ func displayTaskResult(task *a2a.Task, outDir string) {
 	}
 
 	state := string(task.Status.State)
-	var stateStyle lipgloss.Style
+	var stateStyle ttyStyle
 	switch task.Status.State {
 	case a2a.TaskStateCompleted:
 		stateStyle = StylePass
