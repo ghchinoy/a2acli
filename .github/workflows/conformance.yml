@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ghchinoy/a2a-experiments
-          ref: 4ab5d9f  # Pinned commit synced to Go 1.27.5 & a2a-go/v2 v2.9.0
+          ref: 4ab5d9fb0a5e1cf280bdfe65aa0b778b1cd1478c  # Pinned commit synced to Go 1.27.5 & a2a-go/v2 v2.9.0
           path: a2a-simple
 
       - name: Set up Go
