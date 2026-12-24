@@ -56,9 +56,9 @@ homebrew_casks:
     # cannot be opened"). Strip the quarantine attribute at install time.
     hooks:
       post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/a2acli"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/a2acli"]
           end
 
 nfpms:
